@@ -36,6 +36,7 @@ services:
       MODELS_REQUIRED: ${MODELS_REQUIRED:-qwen2.5:3b,nomic-embed-text}
       BROWSER_WS: ws://browser:3000
       ALLOWED_TERMINAL_CONTAINERS: grok-sandbox
+      RESEARCH_ALLOW_FULL_TOOLS: ${RESEARCH_ALLOW_FULL_TOOLS:-false}  # unattended research agents are shell-free unless explicitly opted in
       AGENT_NODES: ${AGENT_NODES:-true}        # every agent gets its own container node (node.* tools)
       AGENT_NODE_IMAGE: ${AGENT_NODE_IMAGE:-ubuntu:24.04}
       LATTICE_AUTONOMY: ${LATTICE_AUTONOMY:-true}        # agents keep convening on their own discoveries

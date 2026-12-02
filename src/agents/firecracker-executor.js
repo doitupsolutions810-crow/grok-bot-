@@ -226,7 +226,7 @@ export function buildJailerArgs({
   parentCgroup = "avrone-i2", memoryMiB = 1536, memoryOverheadMiB = 512, pids = 128, vcpus = 1
 }) {
   if (!/^[a-f0-9-]{36}$/i.test(id)) throw new TypeError("VM id must be a UUID");
-  if (![uid, gid, memoryMiB, pids, vcpus].every(Number.isInteger)) throw new TypeError("jailer resource values must be integers");
+  if (![uid, gid, memoryMiB, memoryOverheadMiB, pids, vcpus].every(Number.isInteger)) throw new TypeError("jailer resource values must be integers");
   if (uid < 100_000 || gid < 100_000 || memoryMiB < 256 || memoryMiB > 4096 || memoryOverheadMiB < 256 || memoryOverheadMiB > 1024 || pids < 32 || pids > 512 || vcpus !== 1)
     throw new RangeError("VM identity or resource limit is outside the approved profile");
   if (typeof jailRootBase !== "string" || !path.isAbsolute(jailRootBase) || jailRootBase.includes("..")) throw new TypeError("jailer base must be absolute and traversal-free");
@@ -689,7 +689,7 @@ export function createFirecrackerExecutor({
     const identity = {
       uid: lease.uid, gid: lease.gid,
       memoryMiB: Math.max(512, Math.min(4096, Number(env.AVRONE_I2_FIRECRACKER_MEMORY_MIB) || 1536)),
-      memoryOverheadMiB: Math.max(256, Math.min(1024, Number(env.AVRONE_I2_FIRECRACKER_MEMORY_OVERHEAD_MIB) || 512)),
+      memoryOverheadMiB: Math.floor(Math.max(256, Math.min(1024, Number(env.AVRONE_I2_FIRECRACKER_MEMORY_OVERHEAD_MIB) || 512))),
       pids: Math.max(32, Math.min(512, Number(env.AVRONE_I2_FIRECRACKER_PIDS) || 128))
     };
     try {

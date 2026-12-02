@@ -257,7 +257,8 @@ export function createAvroneDispatchQueueRunner({
     }, Math.max(1000, Math.floor(leaseMs / 3)));
     heartbeatTimer.unref?.();
     try {
-      const result = await dispatch.execute(job.request, token(), { signal: controller.signal });
+      const presentedToken = typeof token === "function" ? token() : token;
+      const result = await dispatch.execute(job.request, presentedToken, { signal: controller.signal });
       if (result.status === 200) queue.complete(job.task_id, workerId, result.body);
       else if (result.status === 499 || controller.signal.aborted) queue.canceled(job.task_id, workerId);
       else queue.fail(job.task_id, workerId, { code: result.body?.code || "DISPATCH_FAILED", message: result.body?.error || "dispatch failed with HTTP " + result.status });

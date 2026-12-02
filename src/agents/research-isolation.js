@@ -33,7 +33,7 @@ export function getResearchExecutionStatus(env = process.env, microVMStatus = nu
     active_mode: null,
     ready: false,
     isolation_boundary: "disabled",
-    microvm_executor_integrated: requested === FIRECRACKER_MODE,
+    microvm_executor_integrated: microVMStatus?.microvm_executor_integrated === true,
     production_ready: false,
     reason: requested === FIRECRACKER_MODE
       ? (microVMStatus?.reason || "Firecracker host preflight has not passed; research execution remains disabled.")

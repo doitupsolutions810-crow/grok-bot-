@@ -46,7 +46,7 @@ function client(model) {
 // Non-stream calls return the MESSAGE (choices[0].message) directly — that's
 // what the agent loop reads (.content, .tool_calls). Streaming returns the raw
 // stream for piping.
-export async function chatRoute(messages, tools = [], { mode = "chat", stream = false, model: preferred = "" } = {}) {
+export async function chatRoute(messages, tools = [], { mode = "chat", stream = false, model: preferred = "", signal } = {}) {
   const base = mode === "chat" ? CHAIN.slice().reverse() : CHAIN.slice(); // chat = fast-first; heavy = big-first
   // An agent's own model goes first; the chain stays as fallback. De-duplicated.
   const all = [...new Set([preferred, ...base].filter(Boolean))];
@@ -54,19 +54,22 @@ export async function chatRoute(messages, tools = [], { mode = "chat", stream = 
   if (!order.length) order.push(...all);   // everything marked missing: try again rather than fail blind
   let lastErr, realErr;
   for (const model of order) {
+   if (signal?.aborted) { const error = signal.reason instanceof Error ? signal.reason : new Error("model request aborted"); error.name = "AbortError"; throw error; }
    for (let attempt = 0; ; attempt++) {
+    if (signal?.aborted) { const error = signal.reason instanceof Error ? signal.reason : new Error("model request aborted"); error.name = "AbortError"; throw error; }
     try {
       const params = { model, messages, stream, temperature: mode === "chat" ? 0.4 : 0.2 };
       if (tools.length) params.tools = tools.map(t => ({
         type: "function", function: { name: t.name, description: t.description, parameters: t.parameters }
       }));
-      const res = await client(model).chat.completions.create(params);
+      const res = await client(model).chat.completions.create(params, signal ? { signal } : undefined);
       if (stream) return res;
       const msg = res?.choices?.[0]?.message;
       // an empty/garbled completion is a failure of this model — try the next one
       if (!msg) throw new Error("empty completion (no choices)");
       return msg;
     } catch (e) {
+      if (signal?.aborted) { const error = signal.reason instanceof Error ? signal.reason : new Error("model request aborted"); error.name = "AbortError"; throw error; }
       lastErr = e;
       if (notFound(e)) missing.set(model, Date.now()); else realErr ??= e;
       // the backend's model runner died (OOM kill, crash) or the connection dropped: Ollama

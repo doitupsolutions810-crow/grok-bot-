@@ -27,6 +27,7 @@ import {
 } from "./observability/traces.js";
 import { transcribe, speak } from "./voice/voice.js";
 import { visionTool } from "./tools/vision.js";
+import { createAvroneResearchDispatch } from "./agents/avrone-dispatch.js";
 
 // RAG reads project files by default (RAG_ROOTS); secrets need the explicit opt-in below
 export const RAG_ROOTS = (process.env.RAG_ROOTS || "/workspace,/app/docs").split(",").map(x => x.trim()).filter(Boolean);
@@ -44,6 +45,7 @@ export function makeRouter({ tools, docker }) {
   const r = Router();
   const { agents } = loadAgents();
   const find = id => findAgent(id) || agents["grok-main"];
+  const avroneResearchDispatch = createAvroneResearchDispatch({ runAgent, tools, getAgent });
 
   // Scheduled tasks execute through the live agent runtime
   setTaskRunner(async (agentId, prompt) => runAgent(find(agentId), prompt, tools));
@@ -66,6 +68,29 @@ export function makeRouter({ tools, docker }) {
   };
 
   r.get("/health", (req, res) => res.json({ ok: true, uptime: process.uptime() }));
+
+  // AVRONE-I2 trusted dispatch: a separate token is required even when API_AUTH is off.
+  // Only public tasks reach the fixed, read-only Grok Researcher profile.
+  r.post("/avrone/research/dispatch", async (req, res) => {
+    const controller = new AbortController();
+    req.once("aborted", () => controller.abort(new Error("caller disconnected")));
+    res.once("close", () => { if (!res.writableEnded) controller.abort(new Error("caller disconnected")); });
+    const result = await avroneResearchDispatch.execute(
+      req.body,
+      req.get("x-avrone-i2-dispatch-token") || "",
+      { signal: controller.signal }
+    );
+    if (!res.writableEnded) res.status(result.status).json(result.body);
+  });
+  r.delete("/avrone/research/dispatch/:taskId", (req, res) => {
+    if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(req.params.taskId))
+      return res.status(400).json({ error: "invalid task_id" });
+    const result = avroneResearchDispatch.cancel(
+      req.params.taskId,
+      req.get("x-avrone-i2-dispatch-token") || ""
+    );
+    return res.status(result.status).json(result.body);
+  });
   r.get("/docker/containers", async (req, res) => {
     const list = await docker.listContainers({ all: true });
     res.json(list.map(c => ({ id: c.Id.slice(0, 12), names: c.Names, image: c.Image, state: c.State })));

@@ -49,11 +49,19 @@ export async function assertPublicUrl(raw) {
 // fetch with the guard on every hop (max 5 redirects)
 export async function guardedFetch(raw, init = {}) {
   let url = await assertPublicUrl(raw);
+  const checkTaskHost = target => {
+    if (typeof init.allowHost === "function" && !init.allowHost(target.hostname))
+      throw new Error("host is outside this task's domain allowlist");
+  };
+  checkTaskHost(url);
+  const requestInit = { ...init };
+  delete requestInit.allowHost;
   for (let hop = 0; hop <= 5; hop++) {
-    const res = await fetch(url, { ...init, redirect: "manual", signal: init.signal || AbortSignal.timeout(15_000) });
+    const res = await fetch(url, { ...requestInit, redirect: "manual", signal: init.signal || AbortSignal.timeout(15_000) });
     if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {
       url = await assertPublicUrl(new URL(res.headers.get("location"), url));
-      if (res.status === 303 || ((res.status === 301 || res.status === 302) && init.method === "POST")) init = { ...init, method: "GET", body: undefined };
+      checkTaskHost(url);
+      if (res.status === 303 || ((res.status === 301 || res.status === 302) && init.method === "POST")) { requestInit.method = "GET"; delete requestInit.body; }
       continue;
     }
     return { res, url: url.toString() };

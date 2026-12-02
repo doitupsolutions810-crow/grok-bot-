@@ -88,14 +88,14 @@ export const webSearchTool = {
   name: "web.search",
   description: "Search the web like a search bar. Returns titles, URLs and snippets; follow up with web.scrape on the best results.",
   parameters: { type: "object", properties: { query: { type: "string" }, limit: { type: "number" } }, required: ["query"] },
-  async run({ query, limit = 8 } = {}) {
+  async run({ query, limit = 8 } = {}, ctx = {}) {
     const q = typeof query === "string" ? query.trim().slice(0, 400) : "";
     if (!q) return { error: "query required" };
     const n = clampInt(limit, 1, 20, 8);
     try {
       if (process.env.SEARXNG_URL) {
         const u = new URL("/search", process.env.SEARXNG_URL); u.searchParams.set("q", q); u.searchParams.set("format", "json");
-        const { res } = await guardedFetch(u, { headers: { "user-agent": UA, accept: "application/json" } });
+        const { res } = await guardedFetch(u, { headers: { "user-agent": UA, accept: "application/json" }, signal: ctx?.signal });
         if (!res.ok) return { error: `search engine answered ${res.status}` };
         const j = JSON.parse(await readCapped(res));
         return { engine: "searxng", query: q, results: (j.results || []).slice(0, n).map(r => ({ title: String(r.title || ""), url: String(r.url || ""), snippet: String(r.content || "") })) };
@@ -109,7 +109,7 @@ export const webSearchTool = {
       for (const e of engines) {
         try {
           const u = new URL(e.url); u.searchParams.set(e.param, q);
-          const { res } = await guardedFetch(u, { headers: { "user-agent": "Mozilla/5.0 (X11; Linux x86_64) " + UA, accept: "text/html", "accept-language": "en-US,en;q=0.9" } });
+          const { res } = await guardedFetch(u, { headers: { "user-agent": "Mozilla/5.0 (X11; Linux x86_64) " + UA, accept: "text/html", "accept-language": "en-US,en;q=0.9" }, signal: ctx?.signal });
           const html = await readCapped(res);
           const results = e.parse(html).slice(0, n);
           if (results.length) return { engine: e.name, query: q, results };
@@ -126,9 +126,9 @@ export const webScrapeTool = {
   name: "web.scrape",
   description: "Scrape a web page into structured data: title, description, headings, readable text, links, and sentences matching 'find'.",
   parameters: { type: "object", properties: { url: { type: "string" }, find: { type: "string" }, maxChars: { type: "number" } }, required: ["url"] },
-  async run({ url, find, maxChars = 12_000 } = {}) {
+  async run({ url, find, maxChars = 12_000 } = {}, ctx = {}) {
     try {
-      const { res, url: final } = await guardedFetch(url, { headers: { "user-agent": UA, accept: "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5" } });
+      const { res, url: final } = await guardedFetch(url, { headers: { "user-agent": UA, accept: "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5" }, signal: ctx?.signal, allowHost: ctx?.allowHost });
       const type = res.headers.get("content-type") || "";
       if (type && !/text\/|html|xml|json/i.test(type)) return { status: res.status, url: final, error: `not a text page (${type})` };
       const raw = await readCapped(res);

@@ -64,7 +64,7 @@ export function validateNodeConfig(a = {}) {
   return errs;
 }
 
-function createSpec(name, agent, { ephemeral = false } = {}) {
+export function createSpec(name, agent, { ephemeral = false } = {}) {
   const r = agent?.resources || {};
   const cpus = Number(r.cpus) || Number(process.env.AGENT_NODE_CPUS) || 1;
   const memMb = Number(r.memoryMb) || Number(process.env.AGENT_NODE_MEMORY_MB) || 1024;

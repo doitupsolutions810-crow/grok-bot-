@@ -1,0 +1,57 @@
+name: AVRONE-I2 research sandbox policy tests
+
+on:
+  push:
+    branches: ['**']
+    paths:
+      - "config/agents.json"
+      - "src/agents/research-env.js"
+      - "src/agents/nodes.js"
+      - "src/agents/avrone-dispatch.js"
+      - "src/agents/runtime.js"
+      - "src/router.js"
+      - "src/llm/router.js"
+      - "src/tools/netguard.js"
+      - "src/tools/research.js"
+      - "tests/unit/avrone-i2-dispatch.test.mjs"
+      - "tests/unit/avrone-i2-research-security.test.mjs"
+      - "tests/unit/edge.test.mjs"
+      - ".env.example"
+      - "docker-compose.yml"
+      - ".github/workflows/avrone-i2-research-security.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "config/agents.json"
+      - "src/agents/research-env.js"
+      - "src/agents/nodes.js"
+      - "src/agents/avrone-dispatch.js"
+      - "src/agents/runtime.js"
+      - "src/router.js"
+      - "src/llm/router.js"
+      - "src/tools/netguard.js"
+      - "src/tools/research.js"
+      - "tests/unit/avrone-i2-dispatch.test.mjs"
+      - "tests/unit/avrone-i2-research-security.test.mjs"
+      - ".env.example"
+      - "docker-compose.yml"
+      - ".github/workflows/avrone-i2-research-security.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  research-sandbox:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install repository dependencies
+        run: npm install --no-audit --no-fund
+      - name: Test unattended research defaults and node isolation
+        run: node --test tests/unit/avrone-i2-research-security.test.mjs
+      - name: Test full offline suite
+        run: npm test

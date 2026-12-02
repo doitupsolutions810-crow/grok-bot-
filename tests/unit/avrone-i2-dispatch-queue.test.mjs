@@ -67,7 +67,8 @@ test("claims use leases and queued jobs recover after a worker lease expires", t
   assert.equal(claim.attempts, 1);
   assert.equal(queue.heartbeat(claim.task_id, "worker-one", 5_000), true);
   now += 6_000;
-  assert.deepEqual(queue.recoverExpired(), { canceled: 0, requeued: 1 });
+  assert.deepEqual(queue.recoverExpired("worker-one"), { canceled: 0, requeued: 0 }, "a live local worker must not reclaim its own lease");
+  assert.deepEqual(queue.recoverExpired("replacement-worker"), { canceled: 0, requeued: 1 });
   assert.equal(queue.get(claim.task_id).status, "queued");
   const second = queue.claim("worker-two", 5_000);
   assert.equal(second.attempts, 2);

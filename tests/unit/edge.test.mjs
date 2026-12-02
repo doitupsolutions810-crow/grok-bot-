@@ -1994,15 +1994,17 @@ test("agents: a new agent with no tools listed gets a shell, the browser and res
 });
 
 
-// ================= round 32: shell access always (owner's call, 04:04 EST) =================
-test("shell always: every agent can use terminal whatever its list; research envs allow shells unless the owner sets false", async () => {
+// ================= AVRONE-I2: interactive agents retain tools; unattended research is sandbox-first =================
+test("shell policy: normal agents retain owner tools; unattended research needs explicit shell opt-in", async () => {
   const RT = await import("../../src/agents/runtime.js");
   assert.ok(RT._always.has("terminal") && RT._always.has("node.exec"));
   const R = await import("../../src/agents/research-env.js");
   delete process.env.RESEARCH_ALLOW_FULL_TOOLS;
-  assert.equal(R.tooPowerful({ id: "m", tools: ["*"] }), false, "default: shells allowed");
+  assert.equal(R.tooPowerful({ id: "m", tools: ["*"] }), true, "default: unattended research refuses broad tools");
+  process.env.RESEARCH_ALLOW_FULL_TOOLS = "true";
+  assert.equal(R.tooPowerful({ id: "m", tools: ["*"] }), false, "explicit owner opt-in enables full tools");
   process.env.RESEARCH_ALLOW_FULL_TOOLS = "false";
-  assert.equal(R.tooPowerful({ id: "m", tools: ["*"] }), true, "owner can still turn it off");
+  assert.equal(R.tooPowerful({ id: "m", tools: ["*"] }), true, "explicit false continues to deny broad tools");
   delete process.env.RESEARCH_ALLOW_FULL_TOOLS;
   const reg = await import("../../src/agents/registry.js");
   const C = await import("../../src/middleware/agents-crud.js");

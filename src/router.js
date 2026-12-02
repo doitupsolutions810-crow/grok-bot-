@@ -488,5 +488,7 @@ export function makeRouter({ tools, docker }) {
     catch { res.status(404).json({ error: "no such image" }); }
   });
 
+  // Expose bounded worker draining to the HTTP server's SIGTERM/SIGINT lifecycle.
+  r.shutdown = options => avroneResearchQueueRunner.close(options);
   return r;
 }

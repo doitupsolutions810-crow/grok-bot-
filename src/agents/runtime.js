@@ -44,6 +44,7 @@ async function execTool(available, name, args, ctx, runId) {
 // servers reject a history that leaves a call unanswered).
 async function runCalls(agent, calls, available, messages, ctx, opts) {
   for (let i = 0; i < calls.length; i++) {
+    if (ctx?.signal?.aborted) { const error = ctx.signal.reason instanceof Error ? ctx.signal.reason : new Error("agent run aborted"); error.name = "AbortError"; throw error; }
     const call = calls[i];
     const name = call?.function?.name || "";
     const args = parseArgs(call);
@@ -102,10 +103,12 @@ export function narratedTools(content, offered) {
 
 export async function runAgent(agent, userMessage, tools, opts = {}) {
   const { maxSteps = 8, resume = null } = opts;
+  const signal = opts.signal || opts.ctx?.signal;
   const ctx = opts.ctx || {
     agent: opts.agentName || agent.id,
     run: { runId: opts.runId },
     spawnDepth: opts.spawnDepth ?? 0,
+    signal,
     nodeKey: opts.nodeKey || undefined,       // spawned subagents run on their own ephemeral node
     envId: opts.envId || undefined            // long-horizon research environment this run works in
   };
@@ -130,8 +133,22 @@ export async function runAgent(agent, userMessage, tools, opts = {}) {
 
   let nudged = false;
   for (let step = 0; step < maxSteps; step++) {
+    if (signal?.aborted) { const error = signal.reason instanceof Error ? signal.reason : new Error("agent run aborted"); error.name = "AbortError"; throw error; }
     let reply;
-    try { reply = await chatRoute(messages, offered, { mode: agent.mode || "chat", model: agent.model || "" }); }
+    try {
+      const modelCall = chatRoute(messages, offered, { mode: agent.mode || "chat", model: agent.model || "" });
+      if (!signal) reply = await modelCall;
+      else {
+        let onAbort;
+        try {
+          reply = await Promise.race([modelCall, new Promise((_, reject) => {
+            onAbort = () => { const error = signal.reason instanceof Error ? signal.reason : new Error("agent run aborted"); error.name = "AbortError"; reject(error); };
+            signal.addEventListener("abort", onAbort, { once: true });
+            if (signal.aborted) onAbort();
+          })]);
+        } finally { if (onAbort) signal.removeEventListener("abort", onAbort); }
+      }
+    }
     catch (e) { lattice.record("error", { agent: ctx.agent, runId: opts.runId, text: `model call failed: ${e.message}` }); throw e; }
 
     // reasoning models (<think>, reasoning_content, …): show their thinking, keep it out of the answer

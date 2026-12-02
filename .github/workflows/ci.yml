@@ -64,6 +64,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Prepare private internal bridge network
+        run: docker network create --driver bridge --internal avrone-grok-bridge
+
       - name: Bring up the full live stack
         run: docker compose up -d --build
 

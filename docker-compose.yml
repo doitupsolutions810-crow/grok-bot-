@@ -31,6 +31,7 @@ services:
       AVRONE_I2_DISPATCH_TOKEN: ${AVRONE_I2_DISPATCH_TOKEN:-}  # dedicated LICP -> Grok dispatch secret
       AVRONE_I2_DISPATCH_MAX_ACTIVE: ${AVRONE_I2_DISPATCH_MAX_ACTIVE:-2}  # maximum simultaneous AVRONE research dispatch tasks
       AVRONE_I2_DISPATCH_MAX_OUTSTANDING: ${AVRONE_I2_DISPATCH_MAX_OUTSTANDING:-100}
+      AVRONE_I2_EXECUTION_MODE: ${AVRONE_I2_EXECUTION_MODE:-host-process-restricted}
       AVRONE_I2_JOB_RETENTION_DAYS: ${AVRONE_I2_JOB_RETENTION_DAYS:-7}
       DOCKER_HOST: tcp://socket-proxy:2375      # no raw socket mount anymore
       LLM_PROVIDER: ollama

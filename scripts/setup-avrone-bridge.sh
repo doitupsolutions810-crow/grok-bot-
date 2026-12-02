@@ -69,6 +69,14 @@ else
   BRIDGE_TOKEN="$(openssl rand -hex 32)"
 fi
 
+# Never ship the TODO admin placeholder from deploy/full.env. Preserve an
+# intentionally blank admin token, but replace explicit setup placeholders.
+ADMIN_TOKEN="$(read_env "$AVRONE_ENV" AVRONE_ADMIN_TOKEN)"
+if [[ "$ADMIN_TOKEN" == TODO* || "$ADMIN_TOKEN" == CHANGE_ME* ]]; then
+  ADMIN_TOKEN="$(openssl rand -hex 32)"
+  set_env "$AVRONE_ENV" AVRONE_ADMIN_TOKEN "$ADMIN_TOKEN"
+fi
+
 NETWORK="$(read_env "$GROK_ENV" AVRONE_BRIDGE_NETWORK)"
 NETWORK="\${NETWORK:-$(read_env "$AVRONE_ENV" AVRONE_BRIDGE_NETWORK)}"
 NETWORK="\${NETWORK:-$NETWORK_DEFAULT}"

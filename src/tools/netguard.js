@@ -61,7 +61,7 @@ export async function guardedFetch(raw, init = {}) {
     if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {
       url = await assertPublicUrl(new URL(res.headers.get("location"), url));
       checkTaskHost(url);
-      if (res.status === 303 || ((res.status === 301 || res.status === 302) && init.method === "POST")) init = { ...init, method: "GET", body: undefined };
+      if (res.status === 303 || ((res.status === 301 || res.status === 302) && init.method === "POST")) { requestInit.method = "GET"; delete requestInit.body; }
       continue;
     }
     return { res, url: url.toString() };

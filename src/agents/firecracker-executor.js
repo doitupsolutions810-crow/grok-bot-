@@ -115,7 +115,7 @@ export async function inspectFirecrackerHost(env = process.env) {
     const kvm = await lstat("/dev/kvm");
     if (!kvm.isCharacterDevice()) throw new Error("/dev/kvm is not a character device");
     await access("/dev/kvm", 6);
-    const controllers = (await readFile("/sys/fs/cgroup/cgroup.controllers", "utf8")).trim().split(/\\s+/);
+    const controllers = (await readFile("/sys/fs/cgroup/cgroup.controllers", "utf8")).trim().split(/\s+/);
     const missingControllers = ["cpu", "memory", "pids"].filter(name => !controllers.includes(name));
     if (missingControllers.length) throw new Error("cgroup-v2 controllers missing: " + missingControllers.join(", "));
     await access("/sys/fs/cgroup/cgroup.subtree_control", 6);

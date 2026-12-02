@@ -65,7 +65,7 @@ test("Firecracker identity allocator leases unique UID/GID pairs and releases th
   first.release();
   first.release();
   const third = allocate(100_000, 100_000, "task-c");
-  assert.ok([first.uid, first.gid].includes(third.uid) || [second.uid, second.gid].includes(third.uid));
+  assert.ok([first.uid, second.uid].includes(third.uid));
   third.release();
   second.release();
 });

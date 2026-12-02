@@ -8,6 +8,13 @@ const TERMINAL = new Set(["completed", "failed", "canceled"]);
 const MAX_JSON_BYTES = 32_000;
 const iso = ms => new Date(ms).toISOString();
 
+function stable(value) {
+  if (Array.isArray(value)) return value.map(stable);
+  if (value && typeof value === "object")
+    return Object.fromEntries(Object.keys(value).sort().map(key => [key, stable(value[key])]));
+  return value;
+}
+
 function json(value) {
   return value == null ? null : JSON.parse(value);
 }
@@ -35,6 +42,7 @@ export function createAvroneDispatchQueue({
   now = () => Date.now()
 } = {}) {
   if (!filename) throw new TypeError("a durable SQLite queue filename is required");
+  const outstandingLimit = Number.isFinite(Number(maxOutstanding)) ? Math.max(1, Math.min(1000, Math.floor(Number(maxOutstanding)))) : 100;
   mkdirSync(dirname(filename), { recursive: true });
   const db = new Database(filename);
   db.pragma("journal_mode = WAL");
@@ -83,7 +91,7 @@ export function createAvroneDispatchQueue({
     const outstanding = db.prepare(
       "SELECT COUNT(*) AS count FROM avrone_i2_jobs WHERE status IN ('queued','running')"
     ).get().count;
-    if (outstanding >= Math.max(1, Math.min(1000, maxOutstanding))) return { busy: true };
+    if (outstanding >= outstandingLimit) return { busy: true };
     db.prepare(`
       INSERT INTO avrone_i2_jobs (
         task_id, request_json, request_sha256, status,
@@ -115,7 +123,7 @@ export function createAvroneDispatchQueue({
   function enqueue(request) {
     const errors = validateAvroneDispatchRequest(request);
     if (errors.length) return { status: 400, errors };
-    const requestJson = JSON.stringify(request);
+    const requestJson = JSON.stringify(stable(request));
     if (Buffer.byteLength(requestJson) > MAX_JSON_BYTES) return { status: 413, error: "dispatch request exceeds queue storage limit" };
     const atMs = now();
     const digest = createHash("sha256").update(requestJson).digest("hex");
@@ -246,7 +254,7 @@ export function createAvroneDispatchQueue({
       active: counts.running,
       outstanding: counts.queued + counts.running,
       retention_days: retentionMs / 86_400_000,
-      max_outstanding: Math.max(1, Math.min(1000, maxOutstanding))
+      max_outstanding: outstandingLimit
     };
   }
 

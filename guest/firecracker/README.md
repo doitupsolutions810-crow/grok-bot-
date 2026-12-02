@@ -30,12 +30,14 @@ A root-owned manifest file, pinned separately by the host, must use this shape:
 {
   "schema": "avrone-i2.firecracker-guest-image/v1",
   "firecracker_version": "PINNED_RELEASE",
+  "firecracker_static_build": true,
   "architecture": "x64",
   "kernel_sha256": "64_HEX_SHA256",
   "rootfs_sha256": "64_HEX_SHA256",
   "guest_worker": {
     "path": "/usr/local/sbin/avrone-i2-vsock-worker",
-    "sha256": "64_HEX_SHA256"
+    "sha256": "64_HEX_SHA256",
+    "statically_pinned": true
   }
 }
 ```

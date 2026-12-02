@@ -1,6 +1,7 @@
 name: live-tests
 on:
   push: { branches: [main] }
+  pull_request:
   workflow_dispatch:
 
 # a newer push supersedes older live runs (each takes up to ~30 min of runner time)
@@ -9,7 +10,44 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  python-edge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12"]
+    env:
+      AVRONE_LLM_MODE: mock
+      AVRONE_RUNNER: local
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "${{ matrix.python }}" }
+      - name: Install Python package and test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+      - name: Python unit and property tests (integration tests run in live stack)
+        run: pytest -q -m "not integration"
+
+  node-edge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Node unit and edge tests
+        run: npm install --no-audit --no-fund && npm test
+      - name: Compose configuration validation
+        run: |
+          docker compose config --quiet
+          docker compose --profile full config --quiet
+
   live:
+    needs: [python-edge, node-edge]
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04    # pinned: ubuntu-latest migrated to Ubuntu 26 on 2026-10-19 (actions/runner-images#14748)
     timeout-minutes: 120
     env:
@@ -20,17 +58,6 @@ jobs:
       LATTICE_AUTONOMY: "false"     # growth cycles would compete with the tests for the runner's CPU
     steps:
       - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with: { node-version: 22 }
-
-      - name: Offline edge-case suite (agents CRUD, custom instructions, ledger, approvals, scheduler)
-        run: npm install --no-audit --no-fund && npm test
-
-      - name: Config compatibility check (core + full profile)
-        run: |
-          docker compose config --quiet
-          docker compose --profile full config --quiet
 
       - name: Bring up the full live stack
         run: docker compose up -d --build

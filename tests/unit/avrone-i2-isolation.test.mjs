@@ -33,8 +33,14 @@ test("Firecracker mode is enabled only after pinned host and guest preflight suc
 
   const ready = getResearchExecutionStatus(env, {
     ready: true,
+    microvm_executor_integrated: true,
     uid: 10001,
     gid: 10001,
+    version: "1.13.0",
+    assets: {
+      kernel: { sha256: "a".repeat(64) },
+      rootfs: { sha256: "b".repeat(64) }
+    },
     code: "FIRECRACKER_HOST_READY"
   });
   assert.equal(ready.ready, true);

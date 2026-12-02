@@ -22,7 +22,7 @@ services:
     container_name: grok-bot
     restart: unless-stopped
     init: true
-    networks: [default, docker-control]
+    networks: [default, docker-control, avrone-grok-bridge]
     user: "${PUID:-1000}:${PGID:-1000}"
     read_only: true
     cap_drop: ["ALL"]
@@ -113,6 +113,9 @@ services:
 networks:
   docker-control:
     internal: true
+  avrone-grok-bridge:
+    name: ${AVRONE_BRIDGE_NETWORK:-avrone-grok-bridge}
+    external: true
 
 volumes:
   ollama_models:

@@ -31,6 +31,16 @@ test("Firecracker mode is enabled only after pinned host and guest preflight suc
   assert.equal(blocked.active_mode, null);
   assert.equal(blocked.microvm_executor_integrated, false);
 
+  const integratedButBlocked = getResearchExecutionStatus(env, {
+    ready: false,
+    microvm_executor_integrated: true,
+    code: "FIRECRACKER_KVM_REQUIRED",
+    reason: "KVM is not available"
+  });
+  assert.equal(integratedButBlocked.ready, false);
+  assert.equal(integratedButBlocked.active_mode, null);
+  assert.equal(integratedButBlocked.microvm_executor_integrated, true);
+
   const ready = getResearchExecutionStatus(env, {
     ready: true,
     microvm_executor_integrated: true,

@@ -68,7 +68,7 @@ test('default Researcher teammate is shell-free and network-isolated', () => {
 test('AVRONE dispatch secret is explicitly injected and never has a committed default', () => {
   assert.match(compose, /AVRONE_I2_DISPATCH_TOKEN:\s+\$\{AVRONE_I2_DISPATCH_TOKEN:-\}/);
   assert.match(envExample, /^AVRONE_I2_DISPATCH_TOKEN=\s+# separate shared secret; matches LICP AVRONE_GROK_BOT_TOKEN/m);
-  assert.match(compose, /AVRONE_I2_DISPATCH_MAX_OUTSTANDING:\\s+\\$\\{AVRONE_I2_DISPATCH_MAX_OUTSTANDING:-100\\}/);
-  assert.match(compose, /AVRONE_I2_EXECUTION_MODE:\\s+\\$\\{AVRONE_I2_EXECUTION_MODE:-host-process-restricted\\}/);
+  assert.match(compose, /AVRONE_I2_DISPATCH_MAX_OUTSTANDING:\s+\$\{AVRONE_I2_DISPATCH_MAX_OUTSTANDING:-100\\}/);
+  assert.match(compose, /AVRONE_I2_EXECUTION_MODE:\s+\$\{AVRONE_I2_EXECUTION_MODE:-host-process-restricted\\}/);
   assert.match(envExample, /^AVRONE_I2_EXECUTION_MODE=host-process-restricted/m);
 });

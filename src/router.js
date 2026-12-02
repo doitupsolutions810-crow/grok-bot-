@@ -31,6 +31,7 @@ import { createAvroneResearchDispatch } from "./agents/avrone-dispatch.js";
 import { createAvroneDispatchQueue, createAvroneDispatchQueueRunner } from "./agents/avrone-dispatch-queue.js";
 import { dataPath } from "./paths.js";
 import { getResearchExecutionStatus } from "./agents/research-isolation.js";
+import { createFirecrackerExecutor } from "./agents/firecracker-executor.js";
 
 // RAG reads project files by default (RAG_ROOTS); secrets need the explicit opt-in below
 export const RAG_ROOTS = (process.env.RAG_ROOTS || "/workspace,/app/docs").split(",").map(x => x.trim()).filter(Boolean);
@@ -48,7 +49,13 @@ export function makeRouter({ tools, docker }) {
   const r = Router();
   const { agents } = loadAgents();
   const find = id => findAgent(id) || agents["grok-main"];
-  const avroneResearchDispatch = createAvroneResearchDispatch({ runAgent, tools, getAgent });
+  const requestedExecutionMode = String(process.env.AVRONE_I2_EXECUTION_MODE || "host-process-restricted").toLowerCase();
+  const firecrackerExecutor = createFirecrackerExecutor({ env: process.env, tools });
+  let researchExecutionStatus = getResearchExecutionStatus();
+  const avroneResearchDispatch = createAvroneResearchDispatch({
+    runAgent, tools, getAgent, firecrackerExecutor,
+    executionMode: () => researchExecutionStatus.active_mode
+  });
   const avroneResearchQueue = createAvroneDispatchQueue({
     filename: dataPath("avrone-i2-dispatch.sqlite")
   });
@@ -58,8 +65,27 @@ export function makeRouter({ tools, docker }) {
     token: () => process.env.AVRONE_I2_DISPATCH_TOKEN || "",
     concurrency: avroneResearchDispatch.concurrencyLimit
   });
-  const researchExecutionStatus = getResearchExecutionStatus();
-  if (process.env.AVRONE_I2_DISPATCH_TOKEN && researchExecutionStatus.ready) avroneResearchQueueRunner.start();
+  const startQueueWhenReady = () => {
+    if (process.env.AVRONE_I2_DISPATCH_TOKEN && researchExecutionStatus.ready)
+      avroneResearchQueueRunner.start();
+  };
+  if (requestedExecutionMode === "firecracker") {
+    // A Firecracker request stays unavailable until binaries, KVM, identity and
+    // the pinned guest image pass preflight. No host-process fallback is allowed.
+    void firecrackerExecutor.status().then(status => {
+      researchExecutionStatus = getResearchExecutionStatus(process.env, status);
+      startQueueWhenReady();
+      if (!researchExecutionStatus.ready)
+        console.error("[avrone-i2] Firecracker executor unavailable:", researchExecutionStatus.reason);
+    }).catch(error => {
+      researchExecutionStatus = getResearchExecutionStatus(process.env, {
+        ready: false, reason: String(error?.message || error).slice(0, 400)
+      });
+      console.error("[avrone-i2] Firecracker preflight failed:", researchExecutionStatus.reason);
+    });
+  } else {
+    startQueueWhenReady();
+  }
 
   // Scheduled tasks execute through the live agent runtime
   setTaskRunner(async (agentId, prompt) => runAgent(find(agentId), prompt, tools));

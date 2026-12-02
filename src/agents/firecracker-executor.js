@@ -1,0 +1,350 @@
+import { createHash, randomUUID } from "node:crypto";
+import { spawn } from "node:child_process";
+import { access, chmod, chown, copyFile, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, unlink } from "node:fs/promises";
+import http from "node:http";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+
+const REQUEST_SCHEMA = "avrone-i2.grok-dispatch-request/v1";
+const RESPONSE_SCHEMA = "avrone-i2.grok-dispatch-response/v1";
+const GUEST_AGENT_ID = "grok-researcher";
+const GUEST_VSOCK_PORT = 52;
+const MAX_RESPONSE_BYTES = 140_000;
+const VERSION_RE = /(?:Firecracker|jailer)\s+v?(\d+\.\d+\.\d+)/i;
+
+function hashMatches(actual, expected) {
+  return typeof expected === "string" && /^[a-f0-9]{64}$/i.test(expected) &&
+    actual.toLowerCase() === expected.toLowerCase();
+}
+
+async function sha256File(filename) {
+  const data = await readFile(filename);
+  return createHash("sha256").update(data).digest("hex");
+}
+
+async function assertTrustedFile(filename, expectedHash, label, executable = false) {
+  if (!filename || !path.isAbsolute(filename)) throw new Error(label + " path must be absolute");
+  const resolved = await realpath(filename);
+  if (resolved !== filename) throw new Error(label + " path must not contain symlinks");
+  const info = await lstat(filename);
+  if (!info.isFile() || info.isSymbolicLink()) throw new Error(label + " must be a regular, non-symlink file");
+  if (process.platform !== "win32" && (info.uid !== 0 || (info.mode & 0o022) !== 0))
+    throw new Error(label + " must be root-owned and not group/world writable");
+  if (executable && (info.mode & 0o111) === 0) throw new Error(label + " must be executable");
+  const digest = await sha256File(filename);
+  if (!hashMatches(digest, expectedHash)) throw new Error(label + " SHA-256 does not match the pinned manifest");
+  return { path: resolved, sha256: digest, size: info.size };
+}
+
+async function executableVersion(filename, expectedVersion) {
+  const output = await new Promise((resolve, reject) => {
+    const child = spawn(filename, ["--version"], { stdio: ["ignore", "pipe", "pipe"], env: { PATH: "/usr/sbin:/usr/bin:/sbin:/bin", LANG: "C" } });
+    let text = "";
+    child.stdout.on("data", data => { if (text.length < 4096) text += data.toString(); });
+    child.stderr.on("data", data => { if (text.length < 4096) text += data.toString(); });
+    child.once("error", reject);
+    child.once("close", code => code === 0 ? resolve(text) : reject(new Error("binary --version failed: " + filename)));
+  });
+  const match = output.match(VERSION_RE);
+  if (!match || match[1] !== expectedVersion) throw new Error("Firecracker and jailer must match the pinned release " + expectedVersion);
+  return match[1];
+}
+
+export async function inspectFirecrackerHost(env = process.env) {
+  const missing = [
+    "AVRONE_I2_FIRECRACKER_BIN", "AVRONE_I2_JAILER_BIN",
+    "AVRONE_I2_FIRECRACKER_KERNEL", "AVRONE_I2_FIRECRACKER_ROOTFS",
+    "AVRONE_I2_FIRECRACKER_MANIFEST", "AVRONE_I2_FIRECRACKER_MANIFEST_SHA256",
+    "AVRONE_I2_FIRECRACKER_BIN_SHA256", "AVRONE_I2_JAILER_BIN_SHA256",
+    "AVRONE_I2_FIRECRACKER_KERNEL_SHA256", "AVRONE_I2_FIRECRACKER_ROOTFS_SHA256",
+    "AVRONE_I2_FIRECRACKER_VERSION", "AVRONE_I2_FIRECRACKER_UID", "AVRONE_I2_FIRECRACKER_GID"
+  ].filter(key => !env[key]);
+  if (env.AVRONE_I2_EXECUTION_MODE !== "firecracker" || env.AVRONE_I2_FIRECRACKER_ENABLED !== "true") {
+    return { ready: false, code: "FIRECRACKER_NOT_ENABLED", reason: "Firecracker mode is not explicitly enabled." };
+  }
+  if (missing.length) return { ready: false, code: "FIRECRACKER_CONFIG_MISSING", missing, reason: "Pinned Firecracker binaries, guest artifacts and identity are required." };
+  if (process.platform !== "linux") return { ready: false, code: "FIRECRACKER_LINUX_REQUIRED", reason: "Firecracker requires a Linux KVM host." };
+  if (typeof process.getuid !== "function" || process.getuid() !== 0)
+    return { ready: false, code: "FIRECRACKER_ROOT_REQUIRED", reason: "The host supervisor must have the required privileges to invoke jailer and manage KVM/cgroups." };
+  const uid = Number(env.AVRONE_I2_FIRECRACKER_UID), gid = Number(env.AVRONE_I2_FIRECRACKER_GID);
+  if (!Number.isInteger(uid) || !Number.isInteger(gid) || uid < 1000 || gid < 1000 || uid === 65534 || gid === 65534)
+    return { ready: false, code: "FIRECRACKER_IDENTITY_INVALID", reason: "Firecracker must use a dedicated, non-system UID/GID (>=1000)." };
+  try {
+    const kvm = await lstat("/dev/kvm");
+    if (!kvm.isCharacterDevice()) throw new Error("/dev/kvm is not a character device");
+    await access("/dev/kvm", 6);
+    const manifestFile = await assertTrustedFile(env.AVRONE_I2_FIRECRACKER_MANIFEST, env.AVRONE_I2_FIRECRACKER_MANIFEST_SHA256, "guest manifest");
+    const manifest = JSON.parse(await readFile(manifestFile.path, "utf8"));
+    if (manifest.schema !== "avrone-i2.firecracker-guest-image/v1" ||
+        manifest.firecracker_version !== env.AVRONE_I2_FIRECRACKER_VERSION ||
+        manifest.architecture !== process.arch ||
+        manifest.guest_worker?.path !== "/usr/local/bin/avrone-i2-guest-runner" ||
+        !/^[a-f0-9]{64}$/i.test(manifest.guest_worker?.sha256 || "")) {
+      throw new Error("guest image manifest does not match the required Firecracker guest contract");
+    }
+    const firecracker = await assertTrustedFile(env.AVRONE_I2_FIRECRACKER_BIN, env.AVRONE_I2_FIRECRACKER_BIN_SHA256, "Firecracker binary", true);
+    const jailer = await assertTrustedFile(env.AVRONE_I2_JAILER_BIN, env.AVRONE_I2_JAILER_BIN_SHA256, "Firecracker jailer", true);
+    const kernel = await assertTrustedFile(env.AVRONE_I2_FIRECRACKER_KERNEL, env.AVRONE_I2_FIRECRACKER_KERNEL_SHA256, "guest kernel");
+    const rootfs = await assertTrustedFile(env.AVRONE_I2_FIRECRACKER_ROOTFS, env.AVRONE_I2_FIRECRACKER_ROOTFS_SHA256, "guest rootfs");
+    await Promise.all([
+      executableVersion(firecracker.path, env.AVRONE_I2_FIRECRACKER_VERSION),
+      executableVersion(jailer.path, env.AVRONE_I2_FIRECRACKER_VERSION)
+    ]);
+    if (manifest.kernel_sha256 !== kernel.sha256 || manifest.rootfs_sha256 !== rootfs.sha256)
+      throw new Error("kernel/rootfs hashes do not match the pinned guest image manifest");
+    return {
+      ready: true,
+      code: "FIRECRACKER_HOST_READY",
+      uid, gid,
+      version: env.AVRONE_I2_FIRECRACKER_VERSION,
+      architecture: process.arch,
+      guest_worker_sha256: manifest.guest_worker.sha256,
+      assets: { firecracker, jailer, kernel, rootfs, manifest: manifestFile },
+      reason: "Pinned Firecracker/jailer binaries, KVM, dedicated identity and guest image manifest passed preflight."
+    };
+  } catch (error) {
+    return { ready: false, code: "FIRECRACKER_PREFLIGHT_FAILED", reason: String(error.message || error).slice(0, 500) };
+  }
+}
+
+export function buildJailerArgs({
+  id, firecrackerBin, jailRootBase, uid, gid, apiSocket = "/run/firecracker.socket",
+  memoryMiB = 1536, pids = 128, vcpus = 1
+}) {
+  if (!/^[a-f0-9-]{36}$/i.test(id)) throw new TypeError("VM id must be a UUID");
+  if (![uid, gid, memoryMiB, pids, vcpus].every(Number.isInteger)) throw new TypeError("jailer resource values must be integers");
+  if (uid < 1000 || gid < 1000 || memoryMiB < 256 || memoryMiB > 4096 || pids < 32 || pids > 512 || vcpus !== 1)
+    throw new RangeError("VM identity or resource limit is outside the approved profile");
+  if (!apiSocket.startsWith("/") || apiSocket.includes("..")) throw new TypeError("API socket path must be an absolute in-jail path");
+  const cpuPeriod = 100_000;
+  const cpuQuota = vcpus * cpuPeriod;
+  return [
+    "--id", id,
+    "--exec-file", firecrackerBin,
+    "--uid", String(uid),
+    "--gid", String(gid),
+    "--chroot-base-dir", jailRootBase,
+    "--cgroup-version", "2",
+    "--cgroup", "memory.max=" + memoryMiB * 1024 * 1024,
+    "--cgroup", "pids.max=" + pids,
+    "--cgroup", "cpu.max=" + cpuQuota + " " + cpuPeriod,
+    "--resource-limit", "no-file=1024",
+    "--new-pid-ns",
+    "--api-sock", apiSocket
+  ];
+}
+
+export function buildFirecrackerConfig({ kernelPath = "/vmlinux", rootfsPath = "/rootfs.ext4", vsockPath = "/run/avrone-vsock.sock", guestCid = 3, memoryMiB = 1536, vcpus = 1 } = {}) {
+  if (![kernelPath, rootfsPath, vsockPath].every(value => typeof value === "string" && value.startsWith("/") && !value.includes("..")))
+    throw new TypeError("Firecracker jail paths must be absolute and traversal-free");
+  if (!Number.isInteger(guestCid) || guestCid < 3 || guestCid > 2_000_000_000) throw new RangeError("invalid guest CID");
+  return [
+    { method: "PUT", path: "/machine-config", body: { vcpu_count: vcpus, mem_size_mib: memoryMiB, smt: false } },
+    { method: "PUT", path: "/boot-source", body: { kernel_image_path: kernelPath, boot_args: "console=ttyS0 reboot=k panic=1 pci=off root=/dev/vda rootfstype=ext4 rootwait ro 8250.nr_uarts=0" } },
+    { method: "PUT", path: "/drives/rootfs", body: { drive_id: "rootfs", path_on_host: rootfsPath, is_root_device: true, is_read_only: false } },
+    { method: "PUT", path: "/vsock", body: { guest_cid: guestCid, uds_path: vsockPath } },
+    { method: "PUT", path: "/actions", body: { action_type: "InstanceStart" } }
+  ];
+}
+
+function apiRequest(socketPath, method, urlPath, body, timeoutMs = 3000) {
+  return new Promise((resolve, reject) => {
+    const data = body === undefined ? null : Buffer.from(JSON.stringify(body));
+    const req = http.request({
+      socketPath, path: urlPath, method, agent: false, timeout: timeoutMs,
+      headers: data ? { "content-type": "application/json", "content-length": data.length } : {}
+    }, response => {
+      let raw = "";
+      response.setEncoding("utf8");
+      response.on("data", chunk => { if (raw.length < 16_384) raw += chunk; });
+      response.on("end", () => {
+        if (response.statusCode < 200 || response.statusCode >= 300)
+          return reject(new Error("Firecracker API " + method + " " + urlPath + " returned HTTP " + response.statusCode + ": " + raw.slice(0, 300)));
+        resolve(raw ? JSON.parse(raw) : {});
+      });
+    });
+    req.on("timeout", () => req.destroy(new Error("Firecracker API request timed out")));
+    req.on("error", reject);
+    if (data) req.write(data);
+    req.end();
+  });
+}
+
+function readSocketLine(socket, maximum = MAX_RESPONSE_BYTES, timeoutMs = 35_000) {
+  return new Promise((resolve, reject) => {
+    let buffer = Buffer.alloc(0);
+    const timer = setTimeout(() => finish(new Error("Firecracker guest response timed out")), timeoutMs);
+    const onData = chunk => {
+      buffer = Buffer.concat([buffer, chunk]);
+      if (buffer.length > maximum) return finish(new Error("Firecracker guest response exceeded the output limit"));
+      const index = buffer.indexOf(10);
+      if (index >= 0) finish(null, buffer.subarray(0, index).toString("utf8"));
+    };
+    const onError = error => finish(error);
+    const onClose = () => finish(new Error("Firecracker guest channel closed before a complete response"));
+    function finish(error, value) {
+      clearTimeout(timer);
+      socket.off("data", onData);
+      socket.off("error", onError);
+      socket.off("close", onClose);
+      error ? reject(error) : resolve(value);
+    }
+    socket.on("data", onData);
+    socket.once("error", onError);
+    socket.once("close", onClose);
+  });
+}
+
+async function connectGuest(vsockPath, signal) {
+  const socket = net.createConnection({ path: vsockPath });
+  if (signal?.aborted) {
+    socket.destroy();
+    throw signal.reason || new Error("microVM execution canceled");
+  }
+  const abort = () => socket.destroy(signal.reason || new Error("microVM execution canceled"));
+  signal?.addEventListener("abort", abort, { once: true });
+  try {
+    await new Promise((resolve, reject) => {
+      socket.once("connect", resolve);
+      socket.once("error", reject);
+    });
+    socket.write("CONNECT " + GUEST_VSOCK_PORT + "\n");
+    const ack = await readSocketLine(socket, 256, 5000);
+    if (!/^OK \d+$/.test(ack)) throw new Error("Firecracker vsock handshake was rejected");
+    return socket;
+  } catch (error) {
+    socket.destroy();
+    throw error;
+  } finally {
+    signal?.removeEventListener("abort", abort);
+  }
+}
+
+async function waitForPath(socketPath, child, timeoutMs = 12_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (child.exitCode !== null) throw new Error("Firecracker jailer exited before creating its API socket");
+    try { await access(socketPath); return; } catch {}
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  throw new Error("Firecracker API socket was not created before the startup deadline");
+}
+
+async function terminateChild(child, timeoutMs = 3000) {
+  if (child.exitCode !== null || child.killed) return;
+  child.kill("SIGTERM");
+  await Promise.race([
+    new Promise(resolve => child.once("exit", resolve)),
+    new Promise(resolve => setTimeout(resolve, timeoutMs))
+  ]);
+  if (child.exitCode === null) child.kill("SIGKILL");
+}
+
+export function createFirecrackerDriver({
+  env = process.env,
+  spawnImpl = spawn,
+  netImpl = net,
+  httpApi = apiRequest
+} = {}) {
+  return {
+    async run(request, { signal, identity, hostStatus } = {}) {
+      const id = randomUUID();
+      const jailRootBase = env.AVRONE_I2_FIRECRACKER_JAIL_BASE || "/run/avrone-fc";
+      const binaryName = path.basename(hostStatus.assets.firecracker.path);
+      const jailRoot = path.join(jailRootBase, binaryName, id, "root");
+      const runDir = path.join(jailRoot, "run");
+      const apiPath = "/run/firecracker.socket";
+      const apiSocket = path.join(jailRoot, apiPath.slice(1));
+      const vsockPath = path.join(runDir, "avrone-vsock.sock");
+      const kernelInJail = path.join(jailRoot, "vmlinux");
+      const rootfsInJail = path.join(jailRoot, "rootfs.ext4");
+      let child;
+      let guestSocket;
+      try {
+        await mkdir(runDir, { recursive: true, mode: 0o700 });
+        await copyFile(hostStatus.assets.kernel.path, kernelInJail);
+        await copyFile(hostStatus.assets.rootfs.path, rootfsInJail);
+        await Promise.all([chmod(kernelInJail, 0o400), chmod(rootfsInJail, 0o600)]);
+        await Promise.all([chown(kernelInJail, identity.uid, identity.gid), chown(rootfsInJail, identity.uid, identity.gid), chown(runDir, identity.uid, identity.gid)]);
+        const jailerArgs = buildJailerArgs({
+          id, firecrackerBin: hostStatus.assets.firecracker.path, jailRootBase,
+          uid: identity.uid, gid: identity.gid, apiSocket,
+          memoryMiB: identity.memoryMiB, pids: identity.pids, vcpus: 1
+        });
+        child = spawnImpl(hostStatus.assets.jailer.path, jailerArgs, {
+          cwd: jailRootBase,
+          env: { PATH: "/usr/sbin:/usr/bin:/sbin:/bin", LANG: "C" },
+          stdio: ["ignore", "ignore", "pipe"]
+        });
+        let stderr = "";
+        child.stderr?.on("data", chunk => { if (stderr.length < 8192) stderr += chunk.toString(); });
+        await waitForPath(apiSocket, child);
+        for (const operation of buildFirecrackerConfig({ vsockPath })) {
+          await httpApi(apiSocket, operation.method, operation.path, operation.body);
+        }
+        if (signal?.aborted) throw signal.reason || new Error("microVM execution canceled");
+        guestSocket = netImpl.createConnection({ path: vsockPath });
+        if (signal?.aborted) throw signal.reason || new Error("microVM execution canceled");
+        await new Promise((resolve, reject) => {
+          guestSocket.once("connect", resolve);
+          guestSocket.once("error", reject);
+        });
+        guestSocket.write("CONNECT " + GUEST_VSOCK_PORT + "\n");
+        const ack = await readSocketLine(guestSocket, 256, 5000);
+        if (!/^OK \d+$/.test(ack)) throw new Error("Firecracker guest did not accept the runner channel");
+        guestSocket.write(JSON.stringify(request) + "\n");
+        const line = await readSocketLine(guestSocket, MAX_RESPONSE_BYTES, request.max_duration_seconds * 1000 + 5000);
+        let result;
+        try { result = JSON.parse(line); } catch { throw new Error("Firecracker guest returned invalid JSON"); }
+        if (!result || result.schema !== RESPONSE_SCHEMA || result.task_id !== request.task_id ||
+            result.status !== "completed" || result.agent_id !== GUEST_AGENT_ID || !Array.isArray(result.results) ||
+            result.results.length > request.max_results) {
+          throw new Error("Firecracker guest response failed the AVRONE-I2 identity and result contract");
+        }
+        return result;
+      } finally {
+        guestSocket?.destroy();
+        if (child) await terminateChild(child);
+        await rm(path.join(jailRootBase, binaryName, id), { recursive: true, force: true }).catch(() => {});
+      }
+    }
+  };
+}
+
+export function createFirecrackerExecutor({
+  env = process.env, driver = createFirecrackerDriver({ env }), inspect = inspectFirecrackerHost
+} = {}) {
+  async function status() {
+    const hostStatus = await inspect(env);
+    return {
+      requested_mode: env.AVRONE_I2_EXECUTION_MODE || "host-process-restricted",
+      active_mode: hostStatus.ready ? "firecracker" : null,
+      ready: hostStatus.ready,
+      microvm_executor_integrated: true,
+      production_ready: false,
+      isolation_boundary: hostStatus.ready ? "firecracker-jailer-kvm-vsock-no-guest-network" : "disabled",
+      ...hostStatus
+    };
+  }
+  async function execute(request, { signal } = {}) {
+    const errors = [];
+    if (!request || request.schema !== REQUEST_SCHEMA) errors.push("unsupported AVRONE-I2 guest task schema");
+    if (typeof request?.task_id !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(request.task_id)) errors.push("task_id invalid");
+    if (typeof request?.objective !== "string" || request.objective.length < 8 || request.objective.length > 4000) errors.push("objective invalid");
+    if (!Array.isArray(request?.allowed_domains) || !request.allowed_domains.length || request.allowed_domains.length > 100) errors.push("allowed_domains invalid");
+    if (!Number.isInteger(request?.max_results) || request.max_results < 1 || request.max_results > 10) errors.push("max_results invalid");
+    if (!Number.isInteger(request?.max_duration_seconds) || request.max_duration_seconds < 1 || request.max_duration_seconds > 30) errors.push("max_duration_seconds invalid");
+    if (errors.length) throw new TypeError(errors.join("; "));
+    if (signal?.aborted) throw signal.reason || new Error("microVM task canceled");
+    const hostStatus = await inspect(env);
+    if (!hostStatus.ready) throw Object.assign(new Error(hostStatus.reason), { code: hostStatus.code || "FIRECRACKER_NOT_READY" });
+    const identity = {
+      uid: hostStatus.uid, gid: hostStatus.gid,
+      memoryMiB: Math.max(512, Math.min(4096, Number(env.AVRONE_I2_FIRECRACKER_MEMORY_MIB) || 1536)),
+      pids: Math.max(32, Math.min(512, Number(env.AVRONE_I2_FIRECRACKER_PIDS) || 128))
+    };
+    return driver.run(request, { signal, identity, hostStatus });
+  }
+  return { status, execute };
+}

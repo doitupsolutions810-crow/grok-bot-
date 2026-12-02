@@ -4,6 +4,7 @@
 // one merged answer. No new code on the AVRONE side — this calls its plain
 // /api/chat. Enable by pointing AVRONE_URL at the AVRONE server.
 const AVRONE_URL = (process.env.AVRONE_URL || "").replace(/\/+$/, "");
+const AVRONE_BRIDGE_TOKEN = process.env.AVRONE_BRIDGE_TOKEN || "";
 
 export const avroneTool = {
   name: "avrone.squad",

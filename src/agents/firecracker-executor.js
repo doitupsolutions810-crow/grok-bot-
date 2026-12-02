@@ -3,13 +3,14 @@ import { spawn } from "node:child_process";
 import { access, chmod, chown, copyFile, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, unlink } from "node:fs/promises";
 import http from "node:http";
 import net from "node:net";
-import os from "node:os";
+import { chatRoute } from "../llm/router.js";
 import path from "node:path";
 
 const REQUEST_SCHEMA = "avrone-i2.grok-dispatch-request/v1";
 const RESPONSE_SCHEMA = "avrone-i2.grok-dispatch-response/v1";
 const GUEST_AGENT_ID = "grok-researcher";
 const GUEST_VSOCK_PORT = 52;
+const GUEST_BROKER_PORT = 53;
 const MAX_RESPONSE_BYTES = 140_000;
 const VERSION_RE = /(?:Firecracker|jailer)\s+v?(\d+\.\d+\.\d+)/i;
 
@@ -141,7 +142,7 @@ export function buildFirecrackerConfig({ kernelPath = "/vmlinux", rootfsPath = "
   if (!Number.isInteger(guestCid) || guestCid < 3 || guestCid > 2_000_000_000) throw new RangeError("invalid guest CID");
   return [
     { method: "PUT", path: "/machine-config", body: { vcpu_count: vcpus, mem_size_mib: memoryMiB, smt: false } },
-    { method: "PUT", path: "/boot-source", body: { kernel_image_path: kernelPath, boot_args: "console=ttyS0 reboot=k panic=1 pci=off root=/dev/vda rootfstype=ext4 rootwait ro 8250.nr_uarts=0" } },
+    { method: "PUT", path: "/boot-source", body: { kernel_image_path: kernelPath, boot_args: "reboot=k panic=1 pci=off root=/dev/vda rootfstype=ext4 rootwait ro 8250.nr_uarts=0 quiet loglevel=1" } },
     { method: "PUT", path: "/drives/rootfs", body: { drive_id: "rootfs", path_on_host: rootfsPath, is_root_device: true, is_read_only: false } },
     { method: "PUT", path: "/vsock", body: { guest_cid: guestCid, uds_path: vsockPath } },
     { method: "PUT", path: "/actions", body: { action_type: "InstanceStart" } }
@@ -169,6 +170,117 @@ function apiRequest(socketPath, method, urlPath, body, timeoutMs = 3000) {
     if (data) req.write(data);
     req.end();
   });
+}
+
+function allowedUrl(raw, domains) {
+  let url;
+  try { url = new URL(String(raw)); } catch { return false; }
+  const host = url.hostname.toLowerCase().replace(/\.$/, "");
+  return url.protocol === "https:" && !url.username && !url.password &&
+    (!url.port || url.port === "443") &&
+    domains.some(domain => host === domain || host.endsWith("." + domain));
+}
+
+function createGuestBroker({ tools, domains, signal, captured }) {
+  const search = tools.find(tool => tool.name === "web.search");
+  const scrape = tools.find(tool => tool.name === "web.scrape");
+  if (!search || !scrape) throw new Error("Firecracker guest broker requires web.search and web.scrape host adapters");
+  const toolDefinitions = [
+    { name: "web.search", description: "Search public web sources within this task's domain allowlist.", parameters: search.parameters },
+    { name: "web.scrape", description: "Read an HTTPS page within this task's domain allowlist.", parameters: scrape.parameters }
+  ];
+  async function handle(payload) {
+    if (!payload || typeof payload !== "object" || Array.isArray(payload) || typeof payload.op !== "string")
+      throw new Error("guest broker request must be an object with an operation");
+    if (signal?.aborted) throw signal.reason || new Error("guest task canceled");
+    if (payload.op === "model.chat") {
+      if (!Array.isArray(payload.messages) || payload.messages.length > 40 ||
+          JSON.stringify(payload.messages).length > 100_000)
+        throw new Error("guest model context exceeds the broker limit");
+      return { message: await chatRoute(payload.messages, toolDefinitions, { mode: "chat", signal }) };
+    }
+    if (payload.op === "web.search") {
+      const query = typeof payload.args?.query === "string" ? payload.args.query.trim().slice(0, 400) : "";
+      if (!query) return { error: "query required" };
+      const response = await search.run({ query, limit: Math.max(1, Math.min(10, Number(payload.args?.limit) || 8)) }, { signal });
+      if (response?.error) return response;
+      return {
+        engine: String(response?.engine || "host-netguard"),
+        query,
+        results: (Array.isArray(response?.results) ? response.results : [])
+          .filter(item => allowedUrl(item?.url, domains))
+          .slice(0, 10)
+          .map(item => ({ title: String(item.title || "").slice(0, 512), url: item.url, snippet: String(item.snippet || "").slice(0, 1200) }))
+      };
+    }
+    if (payload.op === "web.scrape") {
+      const url = payload.args?.url;
+      if (!allowedUrl(url, domains)) return { error: "URL is outside this task's HTTPS domain allowlist" };
+      const response = await scrape.run({
+        url,
+        find: typeof payload.args?.find === "string" ? payload.args.find.slice(0, 200) : undefined,
+        maxChars: 10_000
+      }, { signal, allowHost: host => domains.some(domain => host === domain || host.endsWith("." + domain)) });
+      if (response?.error) return response;
+      if (!Number.isInteger(response?.status) || response.status < 200 || response.status >= 300 ||
+          !allowedUrl(response.url || url, domains))
+        return { error: "source page did not return a successful, allowlisted HTTPS response" };
+      const sourceUrl = response.url || url;
+      const title = String(response.title || "").slice(0, 512);
+      const content = String(response.text || "").trim().slice(0, 10_000);
+      if (content) captured.set(sourceUrl, { url: sourceUrl, title, content });
+      return {
+        status: response.status,
+        url: sourceUrl,
+        title,
+        description: String(response.description || "").slice(0, 1000),
+        headings: Array.isArray(response.headings) ? response.headings.slice(0, 20) : [],
+        text: content,
+        truncated: Boolean(response.truncated)
+      };
+    }
+    throw new Error("guest broker operation is not allowed");
+  }
+
+  return {
+    async listen(socketPath) {
+      await rm(socketPath, { force: true }).catch(() => {});
+      const server = net.createServer(socket => {
+        let buffer = Buffer.alloc(0);
+        let settled = false;
+        const timer = setTimeout(() => { settled = true; socket.destroy(); }, 15_000);
+        socket.on("data", async chunk => {
+          if (settled) return;
+          buffer = Buffer.concat([buffer, chunk]);
+          if (buffer.length > 32_000) {
+            settled = true; clearTimeout(timer);
+            socket.end(JSON.stringify({ error: "broker request exceeds 32 KB" }) + "\n");
+            return;
+          }
+          const index = buffer.indexOf(10);
+          if (index < 0) return;
+          settled = true; clearTimeout(timer);
+          try {
+            const request = JSON.parse(buffer.subarray(0, index).toString("utf8"));
+            const result = await handle(request);
+            const response = JSON.stringify(result);
+            if (Buffer.byteLength(response) > 32_000) throw new Error("broker response exceeds 32 KB");
+            socket.end(response + "\n");
+          } catch (error) {
+            socket.end(JSON.stringify({ error: String(error?.message || error).slice(0, 400) }) + "\n");
+          }
+        });
+        socket.on("error", () => clearTimeout(timer));
+        socket.on("close", () => clearTimeout(timer));
+      });
+      await new Promise((resolve, reject) => {
+        server.once("error", reject);
+        server.listen(socketPath, resolve);
+      });
+      await chmod(socketPath, 0o600);
+      return () => new Promise(resolve => server.close(() => resolve()));
+    }
+  };
 }
 
 function readSocketLine(socket, maximum = MAX_RESPONSE_BYTES, timeoutMs = 35_000) {
@@ -248,7 +360,7 @@ export function createFirecrackerDriver({
   httpApi = apiRequest
 } = {}) {
   return {
-    async run(request, { signal, identity, hostStatus } = {}) {
+    async run(request, { signal, identity, hostStatus, broker } = {}) {
       const id = randomUUID();
       const jailRootBase = env.AVRONE_I2_FIRECRACKER_JAIL_BASE || "/run/avrone-fc";
       const binaryName = path.basename(hostStatus.assets.firecracker.path);
@@ -257,6 +369,7 @@ export function createFirecrackerDriver({
       const apiPath = "/run/firecracker.socket";
       const apiSocket = path.join(jailRoot, apiPath.slice(1));
       const vsockPath = path.join(runDir, "avrone-vsock.sock");
+      const vsockPathInJail = "/run/avrone-vsock.sock";
       const kernelInJail = path.join(jailRoot, "vmlinux");
       const rootfsInJail = path.join(jailRoot, "rootfs.ext4");
       let child;
@@ -269,7 +382,7 @@ export function createFirecrackerDriver({
         await Promise.all([chown(kernelInJail, identity.uid, identity.gid), chown(rootfsInJail, identity.uid, identity.gid), chown(runDir, identity.uid, identity.gid)]);
         const jailerArgs = buildJailerArgs({
           id, firecrackerBin: hostStatus.assets.firecracker.path, jailRootBase,
-          uid: identity.uid, gid: identity.gid, apiSocket,
+          uid: identity.uid, gid: identity.gid, apiSocket: apiPath,
           memoryMiB: identity.memoryMiB, pids: identity.pids, vcpus: 1
         });
         child = spawnImpl(hostStatus.assets.jailer.path, jailerArgs, {
@@ -280,7 +393,8 @@ export function createFirecrackerDriver({
         let stderr = "";
         child.stderr?.on("data", chunk => { if (stderr.length < 8192) stderr += chunk.toString(); });
         await waitForPath(apiSocket, child);
-        for (const operation of buildFirecrackerConfig({ vsockPath })) {
+        const stopBroker = await broker.listen(vsockPath + "_" + GUEST_BROKER_PORT);
+        for (const operation of buildFirecrackerConfig({ vsockPath: vsockPathInJail })) {
           await httpApi(apiSocket, operation.method, operation.path, operation.body);
         }
         if (signal?.aborted) throw signal.reason || new Error("microVM execution canceled");
@@ -291,20 +405,25 @@ export function createFirecrackerDriver({
           guestSocket.once("error", reject);
         });
         guestSocket.write("CONNECT " + GUEST_VSOCK_PORT + "\n");
-        const ack = await readSocketLine(guestSocket, 256, 5000);
+        const abortSocket = () => guestSocket.destroy(signal.reason || new Error("microVM task canceled"));
+        signal?.addEventListener("abort", abortSocket, { once: true });
+        const ack = await readSocketLine(guestSocket, 256, 5000).finally(() => signal?.removeEventListener("abort", abortSocket));
         if (!/^OK \d+$/.test(ack)) throw new Error("Firecracker guest did not accept the runner channel");
         guestSocket.write(JSON.stringify(request) + "\n");
-        const line = await readSocketLine(guestSocket, MAX_RESPONSE_BYTES, request.max_duration_seconds * 1000 + 5000);
+        const abortResponse = () => guestSocket.destroy(signal.reason || new Error("microVM task canceled"));
+        signal?.addEventListener("abort", abortResponse, { once: true });
+        const line = await readSocketLine(guestSocket, MAX_RESPONSE_BYTES, request.max_duration_seconds * 1000 + 5000).finally(() => signal?.removeEventListener("abort", abortResponse));
         let result;
         try { result = JSON.parse(line); } catch { throw new Error("Firecracker guest returned invalid JSON"); }
-        if (!result || result.schema !== RESPONSE_SCHEMA || result.task_id !== request.task_id ||
-            result.status !== "completed" || result.agent_id !== GUEST_AGENT_ID || !Array.isArray(result.results) ||
-            result.results.length > request.max_results) {
-          throw new Error("Firecracker guest response failed the AVRONE-I2 identity and result contract");
+        if (!result || result.schema !== "avrone-i2.firecracker-guest-ack/v1" ||
+            result.task_id !== request.task_id || result.status !== "completed" ||
+            result.agent_id !== GUEST_AGENT_ID) {
+          throw new Error("Firecracker guest acknowledgement failed the AVRONE-I2 identity contract");
         }
-        return result;
+        return { ok: true, task_id: request.task_id };
       } finally {
         guestSocket?.destroy();
+        try { await stopBroker?.(); } catch {}
         if (child) await terminateChild(child);
         await rm(path.join(jailRootBase, binaryName, id), { recursive: true, force: true }).catch(() => {});
       }
@@ -313,7 +432,7 @@ export function createFirecrackerDriver({
 }
 
 export function createFirecrackerExecutor({
-  env = process.env, driver = createFirecrackerDriver({ env }), inspect = inspectFirecrackerHost
+  env = process.env, tools = [], driver = createFirecrackerDriver({ env }), inspect = inspectFirecrackerHost
 } = {}) {
   async function status() {
     const hostStatus = await inspect(env);
@@ -344,7 +463,18 @@ export function createFirecrackerExecutor({
       memoryMiB: Math.max(512, Math.min(4096, Number(env.AVRONE_I2_FIRECRACKER_MEMORY_MIB) || 1536)),
       pids: Math.max(32, Math.min(512, Number(env.AVRONE_I2_FIRECRACKER_PIDS) || 128))
     };
-    return driver.run(request, { signal, identity, hostStatus });
+    const captured = new Map();
+    const broker = createGuestBroker({ tools, domains: request.allowed_domains, signal, captured });
+    await driver.run(request, { signal, identity, hostStatus, broker });
+    return {
+      schema: RESPONSE_SCHEMA,
+      task_id: request.task_id,
+      status: "completed",
+      agent_id: GUEST_AGENT_ID,
+      started_at: new Date().toISOString(),
+      completed_at: new Date().toISOString(),
+      results: [...captured.values()].slice(0, request.max_results)
+    };
   }
   return { status, execute };
 }

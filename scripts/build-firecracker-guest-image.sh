@@ -59,6 +59,7 @@ cat > "$OUT" <<JSON
 {
   "schema": "avrone-i2.firecracker-guest-image/v1",
   "firecracker_version": "$VERSION",
+  "firecracker_static_build": true,
   "architecture": "$ARCH",
   "kernel_sha256": "$KERNEL_SHA",
   "rootfs_sha256": "$ROOTFS_SHA",

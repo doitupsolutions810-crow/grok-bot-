@@ -226,19 +226,21 @@ export function createAvroneDispatchQueue({
     `).run(iso(atMs), iso(atMs), atMs, taskId, workerId).changes === 1;
   }
 
-  function recoverExpired() {
+  function recoverExpired(excludeWorkerId = null) {
     const atMs = now();
     const tx = db.transaction(() => {
       const canceledRows = db.prepare(`
         UPDATE avrone_i2_jobs SET status = 'canceled', completed_at = ?,
           updated_at = ?, updated_at_ms = ?, lease_owner = NULL, lease_until_ms = NULL
         WHERE status = 'running' AND lease_until_ms < ? AND cancel_requested = 1
-      `).run(iso(atMs), iso(atMs), atMs, atMs);
+          AND (? IS NULL OR lease_owner <> ?)
+      `).run(iso(atMs), iso(atMs), atMs, atMs, excludeWorkerId, excludeWorkerId);
       const requeuedRows = db.prepare(`
         UPDATE avrone_i2_jobs SET status = 'queued', lease_owner = NULL,
           lease_until_ms = NULL, updated_at = ?, updated_at_ms = ?
         WHERE status = 'running' AND lease_until_ms < ? AND cancel_requested = 0
-      `).run(iso(atMs), atMs, atMs);
+          AND (? IS NULL OR lease_owner <> ?)
+      `).run(iso(atMs), atMs, atMs, excludeWorkerId, excludeWorkerId);
       return { canceled: canceledRows.changes, requeued: requeuedRows.changes };
     });
     return tx();
@@ -304,7 +306,7 @@ export function createAvroneDispatchQueueRunner({
     if (pumping || closed) return;
     pumping = true;
     try {
-      queue.recoverExpired();
+      queue.recoverExpired(workerId);
       while (!closed && running.size < limit) {
         const job = queue.claim(workerId, leaseMs);
         if (!job) break;

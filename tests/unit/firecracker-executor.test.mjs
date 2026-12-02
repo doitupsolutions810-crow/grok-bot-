@@ -92,6 +92,7 @@ test("jailer arguments enforce a non-system identity and bounded cgroup/resource
     uid: 100000,
     gid: 100000,
     memoryMiB: 1536,
+    memoryOverheadMiB: 512,
     pids: 128,
     vcpus: 1
   });
@@ -101,7 +102,7 @@ test("jailer arguments enforce a non-system identity and bounded cgroup/resource
   assert.ok(args.includes("--parent-cgroup"));
   assert.ok(args.includes("avrone-i2"));
   assert.ok(args.includes("--cgroup-version"));
-  assert.ok(args.includes("memory.max=1610612736"));
+  assert.ok(args.includes("memory.max=2147483648"));
   assert.ok(args.includes("pids.max=128"));
   assert.ok(args.includes("cpu.max=100000 100000"));
   assert.ok(args.includes("--resource-limit"));

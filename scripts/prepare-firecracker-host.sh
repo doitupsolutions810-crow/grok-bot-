@@ -65,7 +65,7 @@ enable_missing "$CGROUP_ROOT/cgroup.subtree_control"
 mkdir -p "$PARENT_PATH"
 chown root:root "$PARENT_PATH"
 chmod 0755 "$PARENT_PATH"
-[[ ! -s "$PARENT_PATH/cgroup.procs" ]] || {
+[[ -z "$(cat "$PARENT_PATH/cgroup.procs")" ]] || {
   echo "Parent cgroup must be empty before enabling child controllers." >&2
   exit 1
 }

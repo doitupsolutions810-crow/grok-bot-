@@ -103,7 +103,8 @@ export function createAvroneDispatchQueue({
           updated_at = ?, updated_at_ms = ?
       WHERE task_id = ? AND status = 'queued'
     `).run(workerId, atMs + leaseMs, at, at, atMs, row.task_id);
-    return publicJob(select.get(row.task_id));
+    const claimed = select.get(row.task_id);
+    return { ...publicJob(claimed), request: JSON.parse(claimed.request_json) };
   });
 
   function enqueue(request) {
@@ -219,8 +220,12 @@ export function createAvroneDispatchQueue({
   function get(taskId) { return publicJob(select.get(taskId)); }
   function stats() {
     const rows = db.prepare("SELECT status, COUNT(*) AS count FROM avrone_i2_jobs GROUP BY status").all();
+    const counts = Object.fromEntries(["queued", "running", "completed", "failed", "canceled"].map(status => [status, 0]));
+    for (const row of rows) counts[row.status] = row.count;
     return {
-      queue: Object.fromEntries(["queued", "running", "completed", "failed", "canceled"].map(status => [status, 0]).map(([status, zero]) => [status, zero])),
+      queue: counts,
+      active: counts.running,
+      outstanding: counts.queued + counts.running,
       retention_days: retentionMs / 86_400_000,
       max_outstanding: Math.max(1, Math.min(1000, maxOutstanding))
     };
@@ -252,7 +257,7 @@ export function createAvroneDispatchQueueRunner({
     }, Math.max(1000, Math.floor(leaseMs / 3)));
     heartbeatTimer.unref?.();
     try {
-      const result = await dispatch.execute(job.request_json, token(), { signal: controller.signal });
+      const result = await dispatch.execute(job.request, token(), { signal: controller.signal });
       if (result.status === 200) queue.complete(job.task_id, workerId, result.body);
       else if (result.status === 499 || controller.signal.aborted) queue.canceled(job.task_id, workerId);
       else queue.fail(job.task_id, workerId, { code: result.body?.code || "DISPATCH_FAILED", message: result.body?.error || "dispatch failed with HTTP " + result.status });

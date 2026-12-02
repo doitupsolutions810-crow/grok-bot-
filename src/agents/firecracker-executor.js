@@ -167,6 +167,7 @@ export function buildJailerArgs({
   if (![uid, gid, memoryMiB, pids, vcpus].every(Number.isInteger)) throw new TypeError("jailer resource values must be integers");
   if (uid < 1000 || gid < 1000 || memoryMiB < 256 || memoryMiB > 4096 || pids < 32 || pids > 512 || vcpus !== 1)
     throw new RangeError("VM identity or resource limit is outside the approved profile");
+  if (typeof jailRootBase !== "string" || !path.isAbsolute(jailRootBase) || jailRootBase.includes("..")) throw new TypeError("jailer base must be absolute and traversal-free");
   if (!apiSocket.startsWith("/") || apiSocket.includes("..")) throw new TypeError("API socket path must be an absolute in-jail path");
   const cpuPeriod = 100_000;
   const cpuQuota = vcpus * cpuPeriod;
@@ -394,6 +395,12 @@ export function createFirecrackerDriver({
     async run(request, { signal, identity, hostStatus, broker } = {}) {
       const id = randomUUID();
       const jailRootBase = env.AVRONE_I2_FIRECRACKER_JAIL_BASE || "/run/avrone-fc";
+      if (!path.isAbsolute(jailRootBase) || jailRootBase.includes("..")) throw new Error("Firecracker jail base must be an absolute traversal-free path");
+      await mkdir(jailRootBase, { recursive: true, mode: 0o700 });
+      const jailBaseInfo = await lstat(jailRootBase);
+      if (!jailBaseInfo.isDirectory() || jailBaseInfo.isSymbolicLink() || (process.platform !== "win32" && (jailBaseInfo.uid !== 0 || (jailBaseInfo.mode & 0o022) !== 0)))
+        throw new Error("Firecracker jail base must be a root-owned, non-writable directory");
+      await chmod(jailRootBase, 0o700);
       const binaryName = path.basename(hostStatus.assets.firecracker.path);
       const jailRoot = path.join(jailRootBase, binaryName, id, "root");
       const runDir = path.join(jailRoot, "run");

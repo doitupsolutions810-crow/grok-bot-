@@ -242,6 +242,7 @@ export function buildJailerArgs({
     "--cgroup", "cpu.max=" + cpuQuota + " " + cpuPeriod,
     "--resource-limit", "no-file=1024",
     "--new-pid-ns",
+    "--",
     "--api-sock", apiSocket
   ];
 }

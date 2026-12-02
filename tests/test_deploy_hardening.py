@@ -17,7 +17,7 @@ def _services():
 
 
 def test_dockerfile_runs_as_non_root():
-    users = re.findall(r"^USER\\s+(\\S+)", DOCKERFILE, re.M)
+    users = re.findall(r"^USER\s+(\S+)", DOCKERFILE, re.M)
     assert users and users[-1] == "node"
     assert DOCKERFILE.index("npm install --omit=dev") < DOCKERFILE.rindex("USER node") < DOCKERFILE.index("CMD")
     assert 'CMD ["node", "src/server.js"]' in DOCKERFILE

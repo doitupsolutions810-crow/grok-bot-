@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
-import { access, chmod, chown, copyFile, lstat, mkdir, open, readFile, realpath, rm } from "node:fs/promises";
+import { access, chmod, chown, copyFile, lstat, mkdir, open, readFile, realpath, rm, rmdir } from "node:fs/promises";
 import { createReadStream } from "node:fs";
 import http from "node:http";
 import net from "node:net";
@@ -155,10 +155,26 @@ export async function inspectFirecrackerHost(env = process.env) {
     const kvm = await lstat("/dev/kvm");
     if (!kvm.isCharacterDevice()) throw new Error("/dev/kvm is not a character device");
     await access("/dev/kvm", 6);
+    const requiredControllers = ["cpu", "memory", "pids"];
     const controllers = (await readFile("/sys/fs/cgroup/cgroup.controllers", "utf8")).trim().split(/\s+/);
-    const missingControllers = ["cpu", "memory", "pids"].filter(name => !controllers.includes(name));
+    const missingControllers = requiredControllers.filter(name => !controllers.includes(name));
     if (missingControllers.length) throw new Error("cgroup-v2 controllers missing: " + missingControllers.join(", "));
-    await access("/sys/fs/cgroup/cgroup.subtree_control", 6);
+    const rootEnabled = (await readFile("/sys/fs/cgroup/cgroup.subtree_control", "utf8")).trim().split(/\s+/).filter(Boolean);
+    const missingRootEnabled = requiredControllers.filter(name => !rootEnabled.includes(name));
+    if (missingRootEnabled.length) throw new Error("cgroup-v2 controllers are not enabled for children at the root: " + missingRootEnabled.join(", "));
+    const parentCgroup = env.AVRONE_I2_FIRECRACKER_PARENT_CGROUP || "avrone-i2";
+    if (!/^[A-Za-z0-9_.-]{1,64}$/.test(parentCgroup))
+      throw new Error("Firecracker parent cgroup must be one safe path component");
+    const parentPath = path.join("/sys/fs/cgroup", parentCgroup);
+    const parentInfo = await lstat(parentPath);
+    if (!parentInfo.isDirectory() || parentInfo.isSymbolicLink() || parentInfo.uid !== 0 || (parentInfo.mode & 0o022) !== 0)
+      throw new Error("Firecracker parent cgroup must exist and be root-owned/non-writable");
+    const parentControllers = (await readFile(path.join(parentPath, "cgroup.controllers"), "utf8")).trim().split(/\s+/).filter(Boolean);
+    const missingParentControllers = requiredControllers.filter(name => !parentControllers.includes(name));
+    if (missingParentControllers.length) throw new Error("Firecracker parent cgroup lacks controllers: " + missingParentControllers.join(", "));
+    const parentEnabled = (await readFile(path.join(parentPath, "cgroup.subtree_control"), "utf8")).trim().split(/\s+/).filter(Boolean);
+    const missingParentEnabled = requiredControllers.filter(name => !parentEnabled.includes(name));
+    if (missingParentEnabled.length) throw new Error("Firecracker parent cgroup has not enabled child controllers: " + missingParentEnabled.join(", "));
     const manifestFile = await assertTrustedFile(env.AVRONE_I2_FIRECRACKER_MANIFEST, env.AVRONE_I2_FIRECRACKER_MANIFEST_SHA256, "guest manifest");
     const manifest = JSON.parse(await readFile(manifestFile.path, "utf8"));
     if (manifest.schema !== "avrone-i2.firecracker-guest-image/v1" ||
@@ -188,6 +204,7 @@ export async function inspectFirecrackerHost(env = process.env) {
       ready: true,
       code: "FIRECRACKER_HOST_READY",
       uid, gid,
+      parent_cgroup: parentCgroup,
       version: env.AVRONE_I2_FIRECRACKER_VERSION,
       architecture: process.arch,
       guest_worker_sha256: manifest.guest_worker.sha256,
@@ -201,13 +218,14 @@ export async function inspectFirecrackerHost(env = process.env) {
 
 export function buildJailerArgs({
   id, firecrackerBin, jailRootBase, uid, gid, apiSocket = "/run/firecracker.socket",
-  memoryMiB = 1536, pids = 128, vcpus = 1
+  parentCgroup = "avrone-i2", memoryMiB = 1536, pids = 128, vcpus = 1
 }) {
   if (!/^[a-f0-9-]{36}$/i.test(id)) throw new TypeError("VM id must be a UUID");
   if (![uid, gid, memoryMiB, pids, vcpus].every(Number.isInteger)) throw new TypeError("jailer resource values must be integers");
   if (uid < 1000 || gid < 1000 || memoryMiB < 256 || memoryMiB > 4096 || pids < 32 || pids > 512 || vcpus !== 1)
     throw new RangeError("VM identity or resource limit is outside the approved profile");
   if (typeof jailRootBase !== "string" || !path.isAbsolute(jailRootBase) || jailRootBase.includes("..")) throw new TypeError("jailer base must be absolute and traversal-free");
+  if (typeof parentCgroup !== "string" || !/^[A-Za-z0-9_.-]{1,64}$/.test(parentCgroup)) throw new TypeError("parent cgroup must be a safe single path component");
   if (!apiSocket.startsWith("/") || apiSocket.includes("..")) throw new TypeError("API socket path must be an absolute in-jail path");
   const cpuPeriod = 100_000;
   const cpuQuota = vcpus * cpuPeriod;
@@ -218,6 +236,7 @@ export function buildJailerArgs({
     "--gid", String(gid),
     "--chroot-base-dir", jailRootBase,
     "--cgroup-version", "2",
+    "--parent-cgroup", parentCgroup,
     "--cgroup", "memory.max=" + memoryMiB * 1024 * 1024,
     "--cgroup", "pids.max=" + pids,
     "--cgroup", "cpu.max=" + cpuQuota + " " + cpuPeriod,
@@ -482,6 +501,7 @@ export function createFirecrackerDriver({
       const vsockPathInJail = "/run/avrone-vsock.sock";
       const kernelInJail = path.join(jailRoot, "vmlinux");
       const rootfsInJail = path.join(jailRoot, "rootfs.ext4");
+      const cgroupPath = path.join("/sys/fs/cgroup", hostStatus.parent_cgroup, id);
       let child;
       let guestSocket;
       let stopBroker;
@@ -494,6 +514,7 @@ export function createFirecrackerDriver({
         const jailerArgs = buildJailerArgs({
           id, firecrackerBin: hostStatus.assets.firecracker.path, jailRootBase,
           uid: identity.uid, gid: identity.gid, apiSocket: apiPath,
+          parentCgroup: hostStatus.parent_cgroup,
           memoryMiB: identity.memoryMiB, pids: identity.pids, vcpus: 1
         });
         child = spawnImpl(hostStatus.assets.jailer.path, jailerArgs, {
@@ -536,7 +557,16 @@ export function createFirecrackerDriver({
         guestSocket?.destroy();
         try { await stopBroker?.(); } catch {}
         if (child) await terminateChild(child);
-        await rm(path.join(jailRootBase, binaryName, id), { recursive: true, force: true }).catch(() => {});
+        try {
+          await rmdir(cgroupPath);
+        } catch (error) {
+          if (error.code !== "ENOENT") {
+            throw Object.assign(new Error("Firecracker task cgroup cleanup failed: " + String(error.message || error)), {
+              code: "FIRECRACKER_CGROUP_CLEANUP_FAILED"
+            });
+          }
+        }
+        await rm(path.join(jailRootBase, binaryName, id), { recursive: true, force: true });
       }
     }
   };

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createAvroneResearchDispatch, validateAvroneDispatchRequest } from "../../src/agents/avrone-dispatch.js";
+import { guardedFetch } from "../../src/tools/netguard.js";
 
 const request = () => ({
   schema: "avrone-i2.grok-dispatch-request/v1",
@@ -110,4 +111,29 @@ test("caller cancellation aborts dispatch and clears its active task state", asy
   assert.equal(result.status, 499);
   assert.equal(result.body.code, "DISPATCH_CANCELED");
   assert.equal(service.activeCount(), 0);
+});
+
+test("netguard checks every redirect against the task's domain allowlist", async () => {
+  const previousFetch = globalThis.fetch;
+  const previousPrivate = process.env.WEB_ALLOW_PRIVATE;
+  let calls = 0;
+  process.env.WEB_ALLOW_PRIVATE = "true";
+  globalThis.fetch = async () => {
+    calls += 1;
+    return {
+      status: 302,
+      headers: { get: name => name.toLowerCase() === "location" ? "https://outside.test/redirected" : null }
+    };
+  };
+  try {
+    await assert.rejects(
+      () => guardedFetch("https://example.org/source", { allowHost: host => host === "example.org" }),
+      /outside this task's domain allowlist/
+    );
+    assert.equal(calls, 1);
+  } finally {
+    globalThis.fetch = previousFetch;
+    if (previousPrivate === undefined) delete process.env.WEB_ALLOW_PRIVATE;
+    else process.env.WEB_ALLOW_PRIVATE = previousPrivate;
+  }
 });

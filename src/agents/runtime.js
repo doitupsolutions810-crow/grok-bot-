@@ -114,7 +114,7 @@ export async function runAgent(agent, userMessage, tools, opts = {}) {
   };
   const messages = resume || [
     // every agent gets the plain-English team style + the newest team discoveries
-    { role: "system", content: [agent.systemPrompt || "You are a helpful AI teammate.", safeTeamContext(), safeMind(opts.agentName || agent.id)].filter(Boolean).join("\n\n") },
+    { role: "system", content: [agent.systemPrompt || "You are a helpful AI teammate.", ...(opts.includeContext === false ? [] : [safeTeamContext(), safeMind(opts.agentName || agent.id)])].filter(Boolean).join("\n\n") },
     { role: "user", content: String(userMessage ?? "") }
   ];
   // tools: ["*"] grants the full live toolset
@@ -136,7 +136,7 @@ export async function runAgent(agent, userMessage, tools, opts = {}) {
     if (signal?.aborted) { const error = signal.reason instanceof Error ? signal.reason : new Error("agent run aborted"); error.name = "AbortError"; throw error; }
     let reply;
     try {
-      const modelCall = chatRoute(messages, offered, { mode: agent.mode || "chat", model: agent.model || "" });
+      const modelCall = chatRoute(messages, offered, { mode: agent.mode || "chat", model: agent.model || "", signal });
       if (!signal) reply = await modelCall;
       else {
         let onAbort;

@@ -157,7 +157,7 @@ export function createAvroneResearchDispatch({
     active.set(body.task_id, job);
 
     try {
-      const activeMode = typeof executionMode === "function" ? executionMode() : executionMode;
+      const activeMode = String(typeof executionMode === "function" ? executionMode() : executionMode).toLowerCase();
       if (activeMode === "firecracker") {
         if (!firecrackerExecutor || typeof firecrackerExecutor.execute !== "function") {
           return { status: 503, body: { error: "Firecracker executor is unavailable", code: "FIRECRACKER_EXECUTOR_UNAVAILABLE" } };
@@ -165,6 +165,9 @@ export function createAvroneResearchDispatch({
         const result = await firecrackerExecutor.execute(body, { signal: controller.signal });
         if (controller.signal.aborted) throw abortError(controller.signal);
         return { status: 200, body: result };
+      }
+      if (activeMode !== "host-process-restricted") {
+        return { status: 503, body: { error: "requested research execution mode is unavailable; host-process fallback is disabled", code: "RESEARCH_EXECUTOR_UNAVAILABLE" } };
       }
       const configuredAgent = getAgent("grok-researcher");
       if (!configuredAgent) return { status: 503, body: { error: "grok-researcher agent is not configured", code: "DISPATCH_AGENT_UNAVAILABLE" } };

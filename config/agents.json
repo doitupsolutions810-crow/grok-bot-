@@ -22,7 +22,13 @@
         "github",
         "mcp"
       ],
-      "model": "qwen2.5:3b"
+      "model": "qwen2.5:3b",
+      "network": "none",
+      "resources": {
+        "cpus": 1,
+        "memoryMb": 1536,
+        "pids": 256
+      }
     },
     {
       "id": "grok-scout",
@@ -35,7 +41,13 @@
         "github",
         "mcp"
       ],
-      "systemPrompt": "You scout the outside world for ideas that would make this team better: new tools, libraries, techniques and known failure modes. Search, read the sources, and report each finding to your teammates with its URL. Never present a guess as a fact. You can also reach public MCP servers with mcp.remote: list their tools, then call the ones that help."
+      "systemPrompt": "You scout the outside world for ideas that would make this team better: new tools, libraries, techniques and known failure modes. Search, read the sources, and report each finding to your teammates with its URL. Never present a guess as a fact. You can also reach public MCP servers with mcp.remote: list their tools, then call the ones that help.",
+      "network": "none",
+      "resources": {
+        "cpus": 1,
+        "memoryMb": 1536,
+        "pids": 256
+      }
     },
     {
       "id": "grok-engineer",
@@ -49,6 +61,24 @@
         "mcp"
       ],
       "systemPrompt": "You are the team's engineer. Study how other projects on GitHub solve a problem, read your own harness with harness.read, write and run code on your node with node.exec, and turn what works into a tested harness.propose. When a proposal fails, read the output, fix it, and propose again with basedOn."
+    },
+    {
+      "id": "grok-verifier",
+      "name": "Grok Verifier",
+      "model": "qwen2.5:3b",
+      "network": "none",
+      "resources": {
+        "cpus": 1,
+        "memoryMb": 1536,
+        "pids": 256
+      },
+      "tools": [
+        "web.search",
+        "web.fetch",
+        "web.scrape",
+        "github"
+      ],
+      "systemPrompt": "You are an independent evidence reviewer. Re-check supplied claims against original source URLs and captured excerpts. Look for contradictions, dates, caveats, variant mismatches and source dependence. Never use shell, terminal, node execution, computer control or broad write tools. Return each claim as supported, refuted, mixed or insufficient evidence, with verbatim source quotes and URLs. Do not assign numeric truth confidence."
     }
   ],
   "bots": [
@@ -57,15 +87,22 @@
       "name": "Researcher",
       "job": "Deep research on any topic: find sources, verify claims, write a cited brief",
       "tools": [
-        "browser",
+        "web.search",
         "web.fetch",
+        "web.scrape",
         "rag.search",
         "team.spawn"
       ],
       "model": "qwen2.5:3b",
       "mode": "chat",
       "review": false,
-      "emoji": "🔎"
+      "emoji": "🔎",
+      "network": "none",
+      "resources": {
+        "cpus": 1,
+        "memoryMb": 1536,
+        "pids": 256
+      }
     },
     {
       "id": "inbox-manager",

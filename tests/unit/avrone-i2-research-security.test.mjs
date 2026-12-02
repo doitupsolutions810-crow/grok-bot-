@@ -5,6 +5,8 @@ import { tooPowerful } from '../../src/agents/research-env.js';
 import { createSpec, validateNodeConfig } from '../../src/agents/nodes.js';
 
 const cfg = JSON.parse(readFileSync(new URL('../../config/agents.json', import.meta.url), 'utf8'));
+const compose = readFileSync(new URL('../../docker-compose.yml', import.meta.url), 'utf8');
+const envExample = readFileSync(new URL('../../.env.example', import.meta.url), 'utf8');
 
 test('unattended research is shell-free unless the owner explicitly opts in', () => {
   const previous = process.env.RESEARCH_ALLOW_FULL_TOOLS;
@@ -61,4 +63,9 @@ test('default Researcher teammate is shell-free and network-isolated', () => {
   assert.equal(researcher.network, 'none');
   assert.equal(tooPowerful(researcher), false);
   assert.ok(!researcher.tools.some((tool) => ['terminal', '*', 'computer'].includes(tool)));
+});
+
+test('AVRONE dispatch secret is explicitly injected and never has a committed default', () => {
+  assert.match(compose, /AVRONE_I2_DISPATCH_TOKEN:\\s+\\$\\{AVRONE_I2_DISPATCH_TOKEN:-\\}/);
+  assert.match(envExample, /^AVRONE_I2_DISPATCH_TOKEN=\\s*# dedicated/m);
 });

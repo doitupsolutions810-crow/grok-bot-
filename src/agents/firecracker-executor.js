@@ -482,15 +482,23 @@ export function createFirecrackerExecutor({
       microvm_executor_integrated: true,
       production_ready: false,
       isolation_boundary: hostStatus.ready ? "firecracker-jailer-kvm-vsock-no-guest-network" : "disabled",
-      ...hostStatus
+      code: hostStatus.code || (hostStatus.ready ? "FIRECRACKER_HOST_READY" : "FIRECRACKER_NOT_READY"),
+      reason: String(hostStatus.reason || "").slice(0, 500),
+      version: hostStatus.version,
+      architecture: hostStatus.architecture,
+      guest_worker_sha256: hostStatus.guest_worker_sha256
     };
   }
   async function execute(request, { signal } = {}) {
     const errors = [];
     if (!request || request.schema !== REQUEST_SCHEMA) errors.push("unsupported AVRONE-I2 guest task schema");
     if (typeof request?.task_id !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(request.task_id)) errors.push("task_id invalid");
-    if (typeof request?.objective !== "string" || request.objective.length < 8 || request.objective.length > 4000) errors.push("objective invalid");
-    if (!Array.isArray(request?.allowed_domains) || !request.allowed_domains.length || request.allowed_domains.length > 100) errors.push("allowed_domains invalid");
+    if (typeof request?.objective !== "string" || request.objective.trim().length < 8 || request.objective.length > 4000) errors.push("objective invalid");
+    const domainPattern = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.)+[a-z]{2,}$/i;
+    if (!Array.isArray(request?.allowed_domains) || !request.allowed_domains.length || request.allowed_domains.length > 100 ||
+        request.allowed_domains.some(domain => typeof domain !== "string" || !domainPattern.test(domain)) ||
+        new Set((request?.allowed_domains || []).map(domain => String(domain).toLowerCase())).size !== (request?.allowed_domains || []).length)
+      errors.push("allowed_domains invalid");
     if (!Number.isInteger(request?.max_results) || request.max_results < 1 || request.max_results > 10) errors.push("max_results invalid");
     if (!Number.isInteger(request?.max_steps) || request.max_steps < 1 || request.max_steps > 500) errors.push("max_steps invalid");
     if (!Number.isInteger(request?.max_duration_seconds) || request.max_duration_seconds < 1 || request.max_duration_seconds > 30) errors.push("max_duration_seconds invalid");

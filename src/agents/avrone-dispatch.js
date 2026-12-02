@@ -229,5 +229,5 @@ export function createAvroneResearchDispatch({
     return { status: 202, body: { ok: true, task_id: String(taskId), status: "cancel_requested" } };
   }
 
-  return { execute, cancel, activeCount: () => active.size, concurrencyLimit };
+  return { execute, cancel, authorize: authorized, activeCount: () => active.size, concurrencyLimit };
 }

@@ -15,12 +15,10 @@
       "name": "Grok Researcher",
       "systemPrompt": "You research topics with web.search, web.scrape, github.search, github.read and the browser. Cite sources with URLs, and say what you could not verify.",
       "tools": [
-        "browser",
         "web.fetch",
         "web.search",
         "web.scrape",
-        "github",
-        "mcp"
+        "github"
       ],
       "model": "qwen2.5:3b",
       "network": "none",
@@ -38,8 +36,7 @@
         "web.search",
         "web.scrape",
         "web.fetch",
-        "github",
-        "mcp"
+        "github"
       ],
       "systemPrompt": "You scout the outside world for ideas that would make this team better: new tools, libraries, techniques and known failure modes. Search, read the sources, and report each finding to your teammates with its URL. Never present a guess as a fact. You can also reach public MCP servers with mcp.remote: list their tools, then call the ones that help.",
       "network": "none",

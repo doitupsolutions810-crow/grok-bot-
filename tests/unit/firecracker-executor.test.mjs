@@ -10,7 +10,8 @@ import {
   buildJailerArgs,
   createFirecrackerExecutor,
   createFirecrackerIdentityAllocator,
-  inspectFirecrackerHost
+  inspectFirecrackerHost,
+  connectFirecrackerGuestChannel
 } from "../../src/agents/firecracker-executor.js";
 import { getResearchExecutionStatus } from "../../src/agents/research-isolation.js";
 
@@ -133,6 +134,42 @@ test("Firecracker executor fails closed when host preflight fails and never invo
   assert.equal(status.active_mode, null);
   await assert.rejects(() => executor.execute(task()), /KVM not available/);
   assert.equal(driverCalled, false);
+});
+
+test("Firecracker host retries guest vsock startup until the guest listener is ready", async t => {
+  const socketPath = path.join(os.tmpdir(), "avrone-i2-vsock-retry-" + randomUUID() + ".sock");
+  const server = net.createServer();
+  let attempts = 0;
+  server.on("connection", socket => {
+    attempts += 1;
+    if (attempts === 1) {
+      socket.destroy();
+      return;
+    }
+    let buffer = "";
+    socket.on("data", chunk => {
+      buffer += chunk.toString("utf8");
+      const index = buffer.indexOf("\n");
+      if (index >= 0) {
+        assert.equal(buffer.slice(0, index), "CONNECT 52");
+        socket.write("OK 52\n");
+      }
+    });
+  });
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(socketPath, resolve);
+  });
+  const socket = await connectFirecrackerGuestChannel({
+    socketPath,
+    startupTimeoutMs: 2500,
+    attemptTimeoutMs: 400,
+    retryDelayMs: 50
+  });
+  assert.ok(attempts >= 2);
+  socket.destroy();
+  await new Promise(resolve => server.close(resolve));
+  await unlink(socketPath).catch(() => {});
 });
 
 test("Firecracker guest broker restricts search and scrape to task domains and captures page receipts", async t => {

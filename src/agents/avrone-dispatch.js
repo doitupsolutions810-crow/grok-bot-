@@ -34,6 +34,8 @@ export function validateAvroneDispatchRequest(body) {
   if (!Array.isArray(body.allowed_domains) || body.allowed_domains.length < 1 || body.allowed_domains.length > 100 ||
       body.allowed_domains.some(domain => typeof domain !== "string" || !DOMAIN_RE.test(domain))) {
     errors.push("allowed_domains must contain 1-100 valid DNS domains");
+  } else if (new Set(body.allowed_domains.map(domain => domain.toLowerCase())).size !== body.allowed_domains.length) {
+    errors.push("allowed_domains must not contain duplicate domains");
   }
   if (Number.isInteger(body.max_results) === false || body.max_results < 1 || body.max_results > MAX_RESULTS) errors.push("max_results must be 1-10");
   if (Number.isInteger(body.max_steps) === false || body.max_steps < 1 || body.max_steps > 500) errors.push("max_steps must be 1-500");
@@ -120,10 +122,12 @@ export function createAvroneResearchDispatch({
   tools = [],
   getAgent,
   token = () => process.env.AVRONE_I2_DISPATCH_TOKEN || "",
+  maxActive = Number(process.env.AVRONE_I2_DISPATCH_MAX_ACTIVE || 2),
   now = () => new Date()
 } = {}) {
   if (typeof runAgent !== "function" || typeof getAgent !== "function") throw new TypeError("runAgent and getAgent are required");
   const active = new Map();
+  const concurrencyLimit = Number.isInteger(maxActive) ? Math.max(1, Math.min(8, maxActive)) : 2;
 
   function authorized(presented) {
     const expected = typeof token === "function" ? token() : token;
@@ -137,6 +141,7 @@ export function createAvroneResearchDispatch({
     const errors = validateAvroneDispatchRequest(body);
     if (errors.length) return { status: 400, body: { error: errors.join("; "), code: "DISPATCH_REQUEST_INVALID" } };
     if (active.has(body.task_id)) return { status: 409, body: { error: "task_id is already active", code: "DISPATCH_TASK_CONFLICT" } };
+    if (active.size >= concurrencyLimit) return { status: 429, body: { error: "research dispatch is at its active-task limit", code: "DISPATCH_BUSY" } };
     if (callerSignal?.aborted) return { status: 499, body: { error: "caller canceled dispatch", code: "DISPATCH_CANCELED" } };
 
     const domains = [...new Set(body.allowed_domains.map(domain => domain.toLowerCase().replace(/\.$/, "")))];
@@ -224,5 +229,5 @@ export function createAvroneResearchDispatch({
     return { status: 202, body: { ok: true, task_id: String(taskId), status: "cancel_requested" } };
   }
 
-  return { execute, cancel, activeCount: () => active.size };
+  return { execute, cancel, activeCount: () => active.size, concurrencyLimit };
 }

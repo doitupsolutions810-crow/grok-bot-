@@ -51,7 +51,7 @@ def test_grok_compose_least_privilege():
 def test_socket_proxy_isolated_from_other_sidecars():
     services = _services()
     assert services["socket-proxy"]["networks"] == ["docker-control"]
-    assert set(services["grok-bot"]["networks"]) == {"default", "docker-control"}
+    assert set(services["grok-bot"]["networks"]) == {"default", "docker-control", "avrone-grok-bridge"}
     assert _compose_doc().get("networks", {}).get("docker-control", {}).get("internal") is True
 
 

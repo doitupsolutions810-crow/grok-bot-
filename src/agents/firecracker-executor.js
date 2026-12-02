@@ -80,7 +80,8 @@ export async function inspectFirecrackerHost(env = process.env) {
     if (manifest.schema !== "avrone-i2.firecracker-guest-image/v1" ||
         manifest.firecracker_version !== env.AVRONE_I2_FIRECRACKER_VERSION ||
         manifest.architecture !== process.arch ||
-        manifest.guest_worker?.path !== "/usr/local/bin/avrone-i2-guest-runner" ||
+        manifest.guest_worker?.path !== "/usr/local/sbin/avrone-i2-vsock-worker" ||
+        manifest.guest_worker?.statically_pinned !== true ||
         !/^[a-f0-9]{64}$/i.test(manifest.guest_worker?.sha256 || "")) {
       throw new Error("guest image manifest does not match the required Firecracker guest contract");
     }
@@ -374,6 +375,7 @@ export function createFirecrackerDriver({
       const rootfsInJail = path.join(jailRoot, "rootfs.ext4");
       let child;
       let guestSocket;
+      let stopBroker;
       try {
         await mkdir(runDir, { recursive: true, mode: 0o700 });
         await copyFile(hostStatus.assets.kernel.path, kernelInJail);
@@ -393,7 +395,7 @@ export function createFirecrackerDriver({
         let stderr = "";
         child.stderr?.on("data", chunk => { if (stderr.length < 8192) stderr += chunk.toString(); });
         await waitForPath(apiSocket, child);
-        const stopBroker = await broker.listen(vsockPath + "_" + GUEST_BROKER_PORT);
+        stopBroker = await broker.listen(vsockPath + "_" + GUEST_BROKER_PORT);
         for (const operation of buildFirecrackerConfig({ vsockPath: vsockPathInJail })) {
           await httpApi(apiSocket, operation.method, operation.path, operation.body);
         }

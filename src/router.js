@@ -28,6 +28,8 @@ import {
 import { transcribe, speak } from "./voice/voice.js";
 import { visionTool } from "./tools/vision.js";
 import { createAvroneResearchDispatch } from "./agents/avrone-dispatch.js";
+import { createAvroneDispatchQueue, createAvroneDispatchQueueRunner } from "./agents/avrone-dispatch-queue.js";
+import { dataPath } from "./paths.js";
 
 // RAG reads project files by default (RAG_ROOTS); secrets need the explicit opt-in below
 export const RAG_ROOTS = (process.env.RAG_ROOTS || "/workspace,/app/docs").split(",").map(x => x.trim()).filter(Boolean);
@@ -46,6 +48,16 @@ export function makeRouter({ tools, docker }) {
   const { agents } = loadAgents();
   const find = id => findAgent(id) || agents["grok-main"];
   const avroneResearchDispatch = createAvroneResearchDispatch({ runAgent, tools, getAgent });
+  const avroneResearchQueue = createAvroneDispatchQueue({
+    filename: dataPath("avrone-i2-dispatch.sqlite")
+  });
+  const avroneResearchQueueRunner = createAvroneDispatchQueueRunner({
+    queue: avroneResearchQueue,
+    dispatch: avroneResearchDispatch,
+    token: () => process.env.AVRONE_I2_DISPATCH_TOKEN || "",
+    concurrency: avroneResearchDispatch.concurrencyLimit
+  });
+  avroneResearchQueueRunner.start();
 
   // Scheduled tasks execute through the live agent runtime
   setTaskRunner(async (agentId, prompt) => runAgent(find(agentId), prompt, tools));
@@ -82,6 +94,52 @@ export function makeRouter({ tools, docker }) {
     );
     if (!res.writableEnded) res.status(result.status).json(result.body);
   });
+  // Durable AVRONE-I2 queue. Request payloads are validated before persistence;
+  // only the dispatch token and normal /api bearer middleware can enqueue/read/cancel.
+  r.post("/avrone/research/jobs", (req, res) => {
+    const dispatchToken = req.get("x-avrone-i2-dispatch-token") || "";
+    if (!avroneResearchDispatch.authorize(dispatchToken))
+      return res.status(401).json({ error: "unauthorized", code: "DISPATCH_UNAUTHORIZED" });
+    const out = avroneResearchQueue.enqueue(req.body);
+    if (out.status !== 202) return res.status(out.status).json({ error: out.error || out.errors?.join("; "), code: out.status === 429 ? "DISPATCH_QUEUE_FULL" : out.status === 409 ? "DISPATCH_TASK_CONFLICT" : "DISPATCH_REQUEST_INVALID" });
+    return res.status(202).json({
+      schema: "avrone-i2.grok-dispatch-job/v1",
+      task_id: out.job.task_id,
+      status: out.job.status,
+      created_at: out.job.created_at,
+      duplicate: !out.created,
+      status_url: "/api/avrone/research/jobs/" + encodeURIComponent(out.job.task_id)
+    });
+  });
+  r.get("/avrone/research/jobs/:taskId", (req, res) => {
+    const dispatchToken = req.get("x-avrone-i2-dispatch-token") || "";
+    if (!avroneResearchDispatch.authorize(dispatchToken))
+      return res.status(401).json({ error: "unauthorized", code: "DISPATCH_UNAUTHORIZED" });
+    const job = avroneResearchQueue.get(req.params.taskId);
+    if (!job) return res.status(404).json({ error: "no such dispatch job", code: "DISPATCH_TASK_NOT_FOUND" });
+    return res.json({ schema: "avrone-i2.grok-dispatch-job/v1", ...job });
+  });
+  r.delete("/avrone/research/jobs/:taskId", (req, res) => {
+    const out = avroneResearchQueueRunner.cancel(
+      req.params.taskId,
+      req.get("x-avrone-i2-dispatch-token") || ""
+    );
+    return res.status(out.status).json(out);
+  });
+  r.get("/avrone/research/queue", (req, res) => {
+    if (!avroneResearchDispatch.authorize(req.get("x-avrone-i2-dispatch-token") || ""))
+      return res.status(401).json({ error: "unauthorized", code: "DISPATCH_UNAUTHORIZED" });
+    return res.json({
+      schema: "avrone-i2.grok-dispatch-queue/v1",
+      ...avroneResearchQueue.stats(),
+      runner: {
+        worker_id: avroneResearchQueueRunner.workerId,
+        active_local_workers: avroneResearchQueueRunner.activeCount(),
+        concurrency: avroneResearchQueueRunner.concurrency
+      }
+    });
+  });
+
   r.delete("/avrone/research/dispatch/:taskId", (req, res) => {
     if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(req.params.taskId))
       return res.status(400).json({ error: "invalid task_id" });

@@ -8,6 +8,8 @@ on:
       - "src/agents/research-env.js"
       - "src/agents/nodes.js"
       - "src/agents/avrone-dispatch.js"
+      - "tests/unit/avrone-i2-dispatch-queue.test.mjs"
+      - "src/agents/avrone-dispatch-queue.js"
       - "src/agents/runtime.js"
       - "src/router.js"
       - "src/llm/router.js"

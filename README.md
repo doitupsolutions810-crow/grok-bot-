@@ -143,7 +143,7 @@ docker compose exec grok-bot node tests/live.test.js
 
 The two halves of the system conclude into one:
 
-- **Grok Bot → AVRONE:** the `avrone.squad` tool lets any Grok Bot agent delegate a whole task to AVRONE's own squad (plan → parallel workers with real tools → lead merge; `mode: "deep"` adds adversarial review waves). Set `AVRONE_URL` (e.g. `http://host.docker.internal:8710`) and it's live; AVRONE answers through its plain `/api/chat`.
+- **Grok Bot → AVRONE:** the `avrone.squad` tool delegates a task to AVRONE's squad through `POST /api/chat`. Set `AVRONE_URL` and a random `AVRONE_BRIDGE_TOKEN` (at least 16 characters; use 32+ random bytes) in Grok Bot's `.env`, and set the exact same `AVRONE_BRIDGE_TOKEN` in the Avrone Daemon environment. The credential is accepted only on `/api/chat`; it does not authorize admin, terminal, checkpoint, or fleet APIs. Do not substitute `AVRONE_ADMIN_TOKEN` or enable `AVRONE_PUBLIC_ACCESS=all` to make the bridge work.
 - **AVRONE → Grok Bot:** AVRONE agents already ship the `http_request` tool, so they call Grok Bot's API directly — e.g. `http_request POST http://localhost:3000/api/chat {"message": "...", "mode": "squad"}` — reaching this terminal, browser, team and ledger.
 - **MCP, both ways:** `avrone-mcp` exposes AVRONE to any MCP client (`avrone_squad`, `avrone_chat`, `avrone_deep`, `avrone_tools`); Grok Bot handshakes MCP servers at boot from `config/agents.json`.
 

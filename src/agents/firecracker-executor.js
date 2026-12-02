@@ -13,7 +13,7 @@ const GUEST_AGENT_ID = "grok-researcher";
 const GUEST_VSOCK_PORT = 52;
 const GUEST_BROKER_PORT = 53;
 const MAX_RESPONSE_BYTES = 140_000;
-const VERSION_RE = /(?:Firecracker|jailer)\\s+v?(\\d+\\.\\d+\\.\\d+)/i;
+const VERSION_RE = /(?:Firecracker|jailer)\s+v?(\d+\.\d+\.\d+)/i;
 const FIRECRACKER_IDENTITY_POOL_SIZE = 4096;
 
 export function createFirecrackerIdentityAllocator(poolSize = FIRECRACKER_IDENTITY_POOL_SIZE) {

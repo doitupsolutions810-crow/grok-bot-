@@ -11,9 +11,13 @@ DOCKERFILE = (ROOT / "Dockerfile").read_text(encoding="utf-8")
 COMPOSE = ROOT / "docker-compose.yml"
 
 
-def _services():
+def _compose_doc():
     yaml = pytest.importorskip("yaml")
-    return yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))["services"]
+    return yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
+
+
+def _services():
+    return _compose_doc()["services"]
 
 
 def test_dockerfile_runs_as_non_root():
@@ -48,7 +52,7 @@ def test_socket_proxy_isolated_from_other_sidecars():
     services = _services()
     assert services["socket-proxy"]["networks"] == ["docker-control"]
     assert set(services["grok-bot"]["networks"]) == {"default", "docker-control"}
-    assert _services().get("networks", {}).get("docker-control", {}).get("internal") is True
+    assert _compose_doc().get("networks", {}).get("docker-control", {}).get("internal") is True
 
 
 def test_socket_proxy_has_explicit_endpoint_allowlist():

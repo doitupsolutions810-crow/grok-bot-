@@ -140,11 +140,10 @@ export async function inspectFirecrackerHost(env = process.env) {
   if (typeof process.getuid !== "function" || process.getuid() !== 0)
     return { ready: false, code: "FIRECRACKER_ROOT_REQUIRED", reason: "The host supervisor must have the required privileges to invoke jailer and manage KVM/cgroups." };
   const uid = Number(env.AVRONE_I2_FIRECRACKER_UID), gid = Number(env.AVRONE_I2_FIRECRACKER_GID);
-  if (!Number.isInteger(uid) || !Number.isInteger(gid) || uid < 1000 || gid < 1000 ||
-      uid === 65534 || gid === 65534 ||
+  if (!Number.isInteger(uid) || !Number.isInteger(gid) || uid < 100_000 || gid < 100_000 ||
       uid + FIRECRACKER_IDENTITY_POOL_SIZE - 1 > 2_000_000_000 ||
       gid + FIRECRACKER_IDENTITY_POOL_SIZE - 1 > 2_000_000_000)
-    return { ready: false, code: "FIRECRACKER_IDENTITY_INVALID", reason: "Firecracker requires reserved, non-system UID/GID ranges of 4096 IDs each (base >=1000)." };
+    return { ready: false, code: "FIRECRACKER_IDENTITY_INVALID", reason: "Firecracker requires reserved subordinate UID/GID ranges of 4096 IDs each (base >=100000)." };
   try {
     const kvm = await lstat("/dev/kvm");
     if (!kvm.isCharacterDevice()) throw new Error("/dev/kvm is not a character device");
@@ -553,7 +552,16 @@ export function createFirecrackerExecutor({
       reason: String(hostStatus.reason || "").slice(0, 500),
       version: hostStatus.version,
       architecture: hostStatus.architecture,
-      guest_worker_sha256: hostStatus.guest_worker_sha256
+      uid_base: hostStatus.uid,
+      gid_base: hostStatus.gid,
+      guest_worker_sha256: hostStatus.guest_worker_sha256,
+      assets: hostStatus.assets ? {
+        firecracker: { sha256: hostStatus.assets.firecracker?.sha256 },
+        jailer: { sha256: hostStatus.assets.jailer?.sha256 },
+        kernel: { sha256: hostStatus.assets.kernel?.sha256 },
+        rootfs: { sha256: hostStatus.assets.rootfs?.sha256 },
+        manifest: { sha256: hostStatus.assets.manifest?.sha256 }
+      } : null
     };
   }
   async function execute(request, { signal } = {}) {

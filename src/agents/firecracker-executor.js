@@ -526,7 +526,7 @@ export function createFirecrackerExecutor({
     if (!request || request.schema !== REQUEST_SCHEMA) errors.push("unsupported AVRONE-I2 guest task schema");
     if (typeof request?.task_id !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(request.task_id)) errors.push("task_id invalid");
     if (typeof request?.objective !== "string" || request.objective.trim().length < 8 || request.objective.length > 4000) errors.push("objective invalid");
-    const domainPattern = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.)+[a-z]{2,}$/i;
+    const domainPattern = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/i;
     if (!Array.isArray(request?.allowed_domains) || !request.allowed_domains.length || request.allowed_domains.length > 100 ||
         request.allowed_domains.some(domain => typeof domain !== "string" || !domainPattern.test(domain)) ||
         new Set((request?.allowed_domains || []).map(domain => String(domain).toLowerCase())).size !== (request?.allowed_domains || []).length)

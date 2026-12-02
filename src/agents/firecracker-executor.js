@@ -245,7 +245,7 @@ function createGuestBroker({ tools, domains, signal, captured }) {
   }
 
   return {
-    async listen(socketPath) {
+    async listen(socketPath, identity) {
       await rm(socketPath, { force: true }).catch(() => {});
       const server = net.createServer(socket => {
         let buffer = Buffer.alloc(0);
@@ -280,6 +280,8 @@ function createGuestBroker({ tools, domains, signal, captured }) {
         server.listen(socketPath, resolve);
       });
       await chmod(socketPath, 0o600);
+      if (identity?.uid !== undefined && identity?.gid !== undefined)
+        await chown(socketPath, identity.uid, identity.gid);
       return () => new Promise(resolve => server.close(() => resolve()));
     }
   };
@@ -371,7 +373,7 @@ export function createFirecrackerDriver({
         let stderr = "";
         child.stderr?.on("data", chunk => { if (stderr.length < 8192) stderr += chunk.toString(); });
         await waitForPath(apiSocket, child);
-        stopBroker = await broker.listen(vsockPath + "_" + GUEST_BROKER_PORT);
+        stopBroker = await broker.listen(vsockPath + "_" + GUEST_BROKER_PORT, identity);
         for (const operation of buildFirecrackerConfig({ vsockPath: vsockPathInJail })) {
           await httpApi(apiSocket, operation.method, operation.path, operation.body);
         }

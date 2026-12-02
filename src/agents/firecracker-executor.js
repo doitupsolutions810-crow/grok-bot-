@@ -297,45 +297,77 @@ function createGuestBroker({ tools, domains, signal, captured }) {
   }
 
   return {
-    async listen(socketPath, identity) {
+    async listen(socketPath, identity, signal) {
+      if (!Number.isInteger(identity?.uid) || !Number.isInteger(identity?.gid))
+        throw new TypeError("Firecracker broker requires an explicit jailer UID/GID");
+      if (signal?.aborted) throw signal.reason || new Error("Firecracker task canceled");
       await rm(socketPath, { force: true }).catch(() => {});
+      const sockets = new Set();
       const server = net.createServer(socket => {
+        sockets.add(socket);
         let buffer = Buffer.alloc(0);
         let settled = false;
-        const timer = setTimeout(() => { settled = true; socket.destroy(); }, 15_000);
+        const timer = setTimeout(() => { settled = true; socket.destroy(); }, 40_000);
         socket.on("data", async chunk => {
           if (settled) return;
           buffer = Buffer.concat([buffer, chunk]);
           if (buffer.length > 32_000) {
-            settled = true; clearTimeout(timer);
+            settled = true;
+            clearTimeout(timer);
             socket.end(JSON.stringify({ error: "broker request exceeds 32 KB" }) + "\n");
             return;
           }
           const index = buffer.indexOf(10);
           if (index < 0) return;
-          settled = true; clearTimeout(timer);
+          settled = true;
+          clearTimeout(timer);
           try {
             const request = JSON.parse(buffer.subarray(0, index).toString("utf8"));
             const result = await handle(request);
             const response = JSON.stringify(result);
             if (Buffer.byteLength(response) > 32_000) throw new Error("broker response exceeds 32 KB");
-            socket.end(response + "\n");
+            if (!signal?.aborted && !socket.destroyed) socket.end(response + "\n");
           } catch (error) {
-            socket.end(JSON.stringify({ error: String(error?.message || error).slice(0, 400) }) + "\n");
+            if (!socket.destroyed)
+              socket.end(JSON.stringify({ error: String(error?.message || error).slice(0, 400) }) + "\n");
           }
         });
         socket.on("error", () => clearTimeout(timer));
-        socket.on("close", () => clearTimeout(timer));
+        socket.on("close", () => {
+          clearTimeout(timer);
+          sockets.delete(socket);
+        });
       });
       await new Promise((resolve, reject) => {
         server.once("error", reject);
         server.listen(socketPath, resolve);
       });
-      if (!Number.isInteger(identity?.uid) || !Number.isInteger(identity?.gid))
-        throw new TypeError("Firecracker broker requires an explicit jailer UID/GID");
-      await chown(socketPath, identity.uid, identity.gid);
-      await chmod(socketPath, 0o600);
-      return () => new Promise(resolve => server.close(() => resolve()));
+      try {
+        await chown(socketPath, identity.uid, identity.gid);
+        await chmod(socketPath, 0o600);
+      } catch (error) {
+        for (const socket of sockets) socket.destroy();
+        await new Promise(resolve => server.close(() => resolve()));
+        await rm(socketPath, { force: true }).catch(() => {});
+        throw error;
+      }
+      let stopping;
+      const stop = () => {
+        if (stopping) return stopping;
+        stopping = new Promise(resolve => {
+          for (const socket of sockets) socket.destroy();
+          if (server.listening) server.close(() => resolve());
+          else resolve();
+        }).finally(async () => {
+          signal?.removeEventListener("abort", onAbort);
+          await rm(socketPath, { force: true }).catch(() => {});
+        });
+        return stopping;
+      };
+      const onAbort = () => { void stop(); };
+      signal?.addEventListener("abort", onAbort, { once: true });
+      if (signal?.aborted) await stop();
+      return stop;
     }
   };
 }
@@ -432,7 +464,7 @@ export function createFirecrackerDriver({
         let stderr = "";
         child.stderr?.on("data", chunk => { if (stderr.length < 8192) stderr += chunk.toString(); });
         await waitForPath(apiSocket, child);
-        stopBroker = await broker.listen(vsockPath + "_" + GUEST_BROKER_PORT, identity);
+        stopBroker = await broker.listen(vsockPath + "_" + GUEST_BROKER_PORT, identity, signal);
         for (const operation of buildFirecrackerConfig({ vsockPath: vsockPathInJail })) {
           await httpApi(apiSocket, operation.method, operation.path, operation.body);
         }

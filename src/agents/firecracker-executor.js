@@ -26,9 +26,9 @@ export function createFirecrackerIdentityAllocator(poolSize = FIRECRACKER_IDENTI
     const uidIncludesNobody = Number.isSafeInteger(uidBase) && uidBase <= 65_534 && uidEnd >= 65_534;
     const gidIncludesNobody = Number.isSafeInteger(gidBase) && gidBase <= 65_534 && gidEnd >= 65_534;
     if (!Number.isSafeInteger(uidBase) || !Number.isSafeInteger(gidBase) ||
-        uidBase < 1000 || gidBase < 1000 || uidEnd > 2_000_000_000 ||
+        uidBase < 100_000 || gidBase < 100_000 || uidEnd > 2_000_000_000 ||
         gidEnd > 2_000_000_000 || uidIncludesNobody || gidIncludesNobody)
-      throw new TypeError("Firecracker UID/GID bases must define a bounded non-system identity pool");
+      throw new TypeError("Firecracker UID/GID bases must define reserved subordinate ranges of 4096 IDs each (base >=100000).");
     if (typeof taskId !== "string" || !taskId.trim() || taskId.length > 128)
       throw new TypeError("Firecracker identity allocation requires a non-empty task ID");
     const seed = createHash("sha256").update(taskId).update(randomUUID()).digest().readUInt32BE(0) % poolSize;

@@ -121,6 +121,8 @@ export function createAvroneResearchDispatch({
   runAgent,
   tools = [],
   getAgent,
+  firecrackerExecutor = null,
+  executionMode = () => process.env.AVRONE_I2_EXECUTION_MODE || "host-process-restricted",
   token = () => process.env.AVRONE_I2_DISPATCH_TOKEN || "",
   maxActive = Number(process.env.AVRONE_I2_DISPATCH_MAX_ACTIVE || 2),
   now = () => new Date()
@@ -155,6 +157,15 @@ export function createAvroneResearchDispatch({
     active.set(body.task_id, job);
 
     try {
+      const activeMode = typeof executionMode === "function" ? executionMode() : executionMode;
+      if (activeMode === "firecracker") {
+        if (!firecrackerExecutor || typeof firecrackerExecutor.execute !== "function") {
+          return { status: 503, body: { error: "Firecracker executor is unavailable", code: "FIRECRACKER_EXECUTOR_UNAVAILABLE" } };
+        }
+        const result = await firecrackerExecutor.execute(body, { signal: controller.signal });
+        if (controller.signal.aborted) throw abortError(controller.signal);
+        return { status: 200, body: result };
+      }
       const configuredAgent = getAgent("grok-researcher");
       if (!configuredAgent) return { status: 503, body: { error: "grok-researcher agent is not configured", code: "DISPATCH_AGENT_UNAVAILABLE" } };
       const captured = new Map();
@@ -209,10 +220,11 @@ export function createAvroneResearchDispatch({
     } catch (error) {
       const aborted = controller.signal.aborted || error?.name === "AbortError";
       const timedOut = controller.signal.reason?.message === "task deadline exceeded";
+      const executorUnavailable = !aborted && /^FIRECRACKER_/.test(String(error?.code || ""));
       return {
-        status: aborted ? (timedOut ? 504 : 499) : 502,
-        body: { error: aborted ? (timedOut ? "research task exceeded its time budget" : "research task canceled") : "research agent execution failed: " + String(error?.message || error).slice(0, 300),
-          code: timedOut ? "DISPATCH_TIMEOUT" : aborted ? "DISPATCH_CANCELED" : "DISPATCH_EXECUTION_FAILED" }
+        status: aborted ? (timedOut ? 504 : 499) : executorUnavailable ? 503 : 502,
+        body: { error: aborted ? (timedOut ? "research task exceeded its time budget" : "research task canceled") : String(error?.message || "research agent execution failed").slice(0, 300),
+          code: timedOut ? "DISPATCH_TIMEOUT" : aborted ? "DISPATCH_CANCELED" : executorUnavailable ? String(error.code) : "DISPATCH_EXECUTION_FAILED" }
       };
     } finally {
       clearTimeout(timeout);

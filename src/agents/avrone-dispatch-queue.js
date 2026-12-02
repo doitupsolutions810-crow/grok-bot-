@@ -1,6 +1,6 @@
 import Database from "better-sqlite3";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { chmodSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { validateAvroneDispatchRequest } from "./avrone-dispatch.js";
 
@@ -45,6 +45,7 @@ export function createAvroneDispatchQueue({
   const outstandingLimit = Number.isFinite(Number(maxOutstanding)) ? Math.max(1, Math.min(1000, Math.floor(Number(maxOutstanding)))) : 100;
   mkdirSync(dirname(filename), { recursive: true });
   const db = new Database(filename);
+  if (process.platform !== "win32") chmodSync(filename, 0o600);
   db.pragma("journal_mode = WAL");
   db.pragma("busy_timeout = 5000");
   db.exec(`
@@ -247,6 +248,7 @@ export function createAvroneDispatchQueue({
   }
 
   function get(taskId) { return publicJob(select.get(taskId)); }
+  function prune() { return clean.run(now() - retentionMs).changes; }
   function stats() {
     const rows = db.prepare("SELECT status, COUNT(*) AS count FROM avrone_i2_jobs GROUP BY status").all();
     const counts = Object.fromEntries(["queued", "running", "completed", "failed", "canceled"].map(status => [status, 0]));
@@ -262,7 +264,7 @@ export function createAvroneDispatchQueue({
 
   return {
     enqueue, claim, heartbeat, complete, fail, retry, requestCancel, canceled,
-    recoverExpired, get, stats, close: () => db.close()
+    recoverExpired, get, prune, stats, close: () => db.close()
   };
 }
 
@@ -307,6 +309,7 @@ export function createAvroneDispatchQueueRunner({
     pumping = true;
     try {
       queue.recoverExpired(workerId);
+      queue.prune?.();
       while (!closed && running.size < limit) {
         const job = queue.claim(workerId, leaseMs);
         if (!job) break;

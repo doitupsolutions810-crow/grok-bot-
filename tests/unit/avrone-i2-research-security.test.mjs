@@ -72,3 +72,14 @@ test('AVRONE dispatch secret is explicitly injected and never has a committed de
   assert.match(compose, /AVRONE_I2_EXECUTION_MODE:\s+\$\{AVRONE_I2_EXECUTION_MODE:-host-process-restricted}/);
   assert.match(envExample, /^AVRONE_I2_EXECUTION_MODE=host-process-restricted/m);
 });
+
+test('Firecracker deployment variables are unique and map to the exact host-preflight names', () => {
+  const composeKeys = [...compose.matchAll(/^\s{6}(AVRONE_I2_[A-Z0-9_]+):/gm)].map(match => match[1]);
+  const exampleKeys = [...envExample.matchAll(/^(AVRONE_I2_[A-Z0-9_]+)=/gm)].map(match => match[1]);
+  assert.equal(new Set(composeKeys).size, composeKeys.length, 'Compose contains duplicate AVRONE_I2 environment keys');
+  assert.equal(new Set(exampleKeys).size, exampleKeys.length, '.env.example contains duplicate AVRONE_I2 variables');
+  assert.match(compose, /^\s{6}AVRONE_I2_JAILER_BIN:\s+\$\{AVRONE_I2_JAILER_BIN:-\}/m);
+  assert.match(compose, /^\s{6}AVRONE_I2_JAILER_BIN_SHA256:\s+\$\{AVRONE_I2_JAILER_BIN_SHA256:-\}/m);
+  assert.match(envExample, /^AVRONE_I2_FIRECRACKER_UID=100000$/m);
+  assert.match(envExample, /^AVRONE_I2_FIRECRACKER_GID=100000$/m);
+});

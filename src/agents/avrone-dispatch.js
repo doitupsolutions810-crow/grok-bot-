@@ -5,14 +5,14 @@ const RESPONSE_SCHEMA = "avrone-i2.grok-dispatch-response/v1";
 const MAX_RESULTS = 10;
 const MAX_EXCERPT_CHARS = 10_000;
 const MAX_TOOL_STEPS = 8;
-const DOMAIN_RE = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.)+[a-z]{2,}$/i;
+const DOMAIN_RE = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/i;
 
 function record(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 function allowedHost(hostname, domains) {
-  const host = String(hostname || "").toLowerCase().replace(/\\.$/, "");
+  const host = String(hostname || "").toLowerCase().replace(/\.$/, "");
   return domains.some(domain => host === domain || host.endsWith("." + domain));
 }
 
@@ -43,7 +43,7 @@ export function validateAvroneDispatchRequest(body) {
 
 function parseAgentResults(answer, domains, maxResults) {
   const text = String(answer || "").trim().slice(0, 120_000);
-  const fenced = text.match(/^```(?:json)?\\s*([\\s\\S]*?)\\s*```$/i);
+  const fenced = text.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
   let parsed;
   try { parsed = JSON.parse(fenced ? fenced[1] : text); }
   catch { throw new Error("research agent did not return the required JSON evidence object"); }
@@ -155,7 +155,7 @@ export function createAvroneResearchDispatch({
     if (active.has(body.task_id)) return { status: 409, body: { error: "task_id is already active", code: "DISPATCH_TASK_CONFLICT" } };
     if (callerSignal?.aborted) return { status: 499, body: { error: "caller canceled dispatch", code: "DISPATCH_CANCELED" } };
 
-    const domains = [...new Set(body.allowed_domains.map(domain => domain.toLowerCase().replace(/\\.$/, "")))];
+    const domains = [...new Set(body.allowed_domains.map(domain => domain.toLowerCase().replace(/\.$/, "")))];
     const controller = new AbortController();
     const relayAbort = () => controller.abort(callerSignal.reason || new Error("caller disconnected"));
     callerSignal?.addEventListener("abort", relayAbort, { once: true });

@@ -11,11 +11,11 @@ HOST_GID="${SUDO_GID:-$(id -g)}"
 
 set_env_default() {
   local key="$1" value="$2"
-  if grep -q "^\${key}=" .env; then
+  if grep -q "^${key}=" .env; then
     local current
-    current="$(sed -n "s/^\${key}=//p" .env | tail -n 1)"
+    current="$(sed -n "s/^${key}=//p" .env | tail -n 1)"
     if [ -z "$current" ]; then
-      sed -i "s/^\${key}=.*/\${key}=\${value}/" .env
+      sed -i "s/^${key}=.*/${key}=${value}/" .env
     fi
   else
     printf '%s=%s\n' "$key" "$value" >> .env

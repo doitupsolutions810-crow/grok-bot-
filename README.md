@@ -32,6 +32,13 @@ docker compose --profile full up -d --build
 
 Open `http://localhost:3000` — the web console (Chat · Team · Runs · Ledger · Approvals).
 
+The Docker API socket proxy is isolated on a private Compose control network and is
+reachable only by Grok Bot. It still permits the container lifecycle operations
+needed for agent nodes; it is an API filter, not a full authorization broker
+against a compromised Grok Bot process. Do not use this configuration as a
+multi-tenant security boundary until a policy-aware Docker broker and isolated
+per-tenant daemon are deployed.
+
 The Grok Bot service runs as an unprivileged UID/GID. The preparation script creates
 the persistent bind-mount directories and writes `PUID`/`PGID` into `.env` for
 the account running the script. When invoking Compose directly on a different host,

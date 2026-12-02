@@ -6,6 +6,7 @@ are brokered over Firecracker virtio-vsock to host CID 2, port 53.
 """
 import json
 import os
+import re
 import resource
 import signal
 import socket
@@ -72,7 +73,7 @@ def rpc(payload, deadline):
         raise TimeoutError("guest task deadline exceeded")
     sock = socket.socket(socket.AF_VSOCK, socket.SOCK_STREAM)
     try:
-        sock.settimeout(min(remaining, 10.0))
+        sock.settimeout(min(remaining, 35.0))
         sock.connect((BROKER_CID, BROKER_PORT))
         sock.sendall(json.dumps(payload, separators=(",", ":")).encode("utf-8") + b"\n")
         response = json.loads(read_line(sock, MAX_BROKER_RESPONSE).decode("utf-8"))
@@ -100,7 +101,9 @@ def validate_request(request):
     if not isinstance(domains, list) or not 1 <= len(domains) <= 100:
         raise ValueError("invalid domain allowlist")
     for domain in domains:
-        if not isinstance(domain, str) or len(domain) > 253 or any(ch in domain for ch in "/:@"):
+        if not isinstance(domain, str) or not re.fullmatch(
+            r"(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,}", domain
+        ):
             raise ValueError("invalid allowlist domain")
     for key, minimum, maximum in (
         ("max_results", 1, 10), ("max_steps", 1, 500), ("max_duration_seconds", 1, 30)

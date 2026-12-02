@@ -55,6 +55,15 @@ def test_socket_proxy_isolated_from_other_sidecars():
     assert _compose_doc().get("networks", {}).get("docker-control", {}).get("internal") is True
 
 
+def test_avrone_bridge_uses_shared_external_network():
+    doc = _compose_doc()
+    services = doc["services"]
+    networks = doc.get("networks", {})
+    assert "avrone-grok-bridge" in services["grok-bot"]["networks"]
+    assert networks["avrone-grok-bridge"]["external"] is True
+    assert networks["avrone-grok-bridge"]["name"] == "${AVRONE_BRIDGE_NETWORK:-avrone-grok-bridge}"
+
+
 def test_socket_proxy_has_explicit_endpoint_allowlist():
     proxy = _services()["socket-proxy"]["environment"]
     assert proxy["CONTAINERS"] == 1

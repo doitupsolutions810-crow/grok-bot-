@@ -54,7 +54,9 @@ export async function chatRoute(messages, tools = [], { mode = "chat", stream = 
   if (!order.length) order.push(...all);   // everything marked missing: try again rather than fail blind
   let lastErr, realErr;
   for (const model of order) {
+   if (signal?.aborted) { const error = signal.reason instanceof Error ? signal.reason : new Error("model request aborted"); error.name = "AbortError"; throw error; }
    for (let attempt = 0; ; attempt++) {
+    if (signal?.aborted) { const error = signal.reason instanceof Error ? signal.reason : new Error("model request aborted"); error.name = "AbortError"; throw error; }
     try {
       const params = { model, messages, stream, temperature: mode === "chat" ? 0.4 : 0.2 };
       if (tools.length) params.tools = tools.map(t => ({
@@ -67,6 +69,7 @@ export async function chatRoute(messages, tools = [], { mode = "chat", stream = 
       if (!msg) throw new Error("empty completion (no choices)");
       return msg;
     } catch (e) {
+      if (signal?.aborted) { const error = signal.reason instanceof Error ? signal.reason : new Error("model request aborted"); error.name = "AbortError"; throw error; }
       lastErr = e;
       if (notFound(e)) missing.set(model, Date.now()); else realErr ??= e;
       // the backend's model runner died (OOM kill, crash) or the connection dropped: Ollama

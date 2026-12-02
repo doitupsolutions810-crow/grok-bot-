@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -89,6 +89,19 @@ test("busy dispatch retries use backoff and stop after a bounded number of attem
   assert.equal(queue.retry(second.task_id, "worker-two", 250, 2), true);
   assert.equal(queue.get(second.task_id).status, "failed");
   assert.equal(queue.get(second.task_id).error.code, "DISPATCH_BUSY_RETRIES_EXHAUSTED");
+});
+
+test("queue database is private and terminal records are pruned after retention", t => {
+  let now = Date.parse("2026-12-02T12:00:00.000Z");
+  const { queue, filename } = fixture(t, { now: () => now, retentionMs: 1000 });
+  if (process.platform !== "win32")
+    assert.equal(statSync(filename).mode & 0o777, 0o600);
+  queue.enqueue(request());
+  const claim = queue.claim("worker-one");
+  queue.complete(claim.task_id, "worker-one", { schema: "fixture", results: [] });
+  now += 1001;
+  assert.equal(queue.prune(), 1);
+  assert.equal(queue.get(claim.task_id), null);
 });
 
 test("completed queue state survives database close and reopen", t => {

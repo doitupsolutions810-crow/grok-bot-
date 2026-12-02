@@ -24,6 +24,18 @@ Successful page text is captured by the host broker directly from
 
 ## Image manifest
 
+The exact guest kernel `.config` used to build `vmlinux` is a required input
+to the image preparation script. It must contain both
+`CONFIG_VSOCKETS=y` and `CONFIG_VIRTIO_VSOCKETS=y`. The host independently
+requires `/dev/vhost-vsock` (host `CONFIG_VHOST_VSOCK`) and `/dev/kvm`.
+
+Build the image manifest with:
+
+```bash
+sudo scripts/build-firecracker-guest-image.sh rootfs.ext4 vmlinux 1.14.0 guest-kernel.config
+```
+
+
 A root-owned manifest file, pinned separately by the host, must use this shape:
 
 ```json
@@ -44,7 +56,9 @@ A root-owned manifest file, pinned separately by the host, must use this shape:
 }
 ```
 
-The manifest must be pinned using `AVRONE_I2_FIRECRACKER_MANIFEST_SHA256`.
+The manifest records `guest_vsock_support: true` and the SHA-256 of the
+exact guest kernel `.config`. The manifest must be pinned using
+`AVRONE_I2_FIRECRACKER_MANIFEST_SHA256`.
 The whole rootfs digest binds the guest worker to the approved image. Do not
 use a mutable `latest` image or unpinned kernel/rootfs.
 
@@ -63,5 +77,6 @@ through the existing network guard.
 
 This image contract does not by itself certify a host. The executor refuses to
 run unless the configured binaries, kernel, rootfs and manifest hashes match,
-the Firecracker and jailer release versions match, KVM is accessible, the
-supervisor is root, and a dedicated non-system UID/GID is configured.
+the Firecracker and jailer release versions match, `/dev/kvm` and
+`/dev/vhost-vsock` are accessible, cgroup-v2 child controllers are enabled,
+the supervisor is root, and a dedicated subordinate UID/GID pool is configured.

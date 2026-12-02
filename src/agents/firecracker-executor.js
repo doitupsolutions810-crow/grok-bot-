@@ -13,7 +13,38 @@ const GUEST_AGENT_ID = "grok-researcher";
 const GUEST_VSOCK_PORT = 52;
 const GUEST_BROKER_PORT = 53;
 const MAX_RESPONSE_BYTES = 140_000;
-const VERSION_RE = /(?:Firecracker|jailer)\s+v?(\d+\.\d+\.\d+)/i;
+const VERSION_RE = /(?:Firecracker|jailer)\\s+v?(\\d+\\.\\d+\\.\\d+)/i;
+const FIRECRACKER_IDENTITY_POOL_SIZE = 4096;
+
+export function createFirecrackerIdentityAllocator(poolSize = FIRECRACKER_IDENTITY_POOL_SIZE) {
+  if (!Number.isInteger(poolSize) || poolSize < 1 || poolSize > 65_536)
+    throw new RangeError("Firecracker identity pool size must be 1-65536");
+  const active = new Set();
+  return (uidBase, gidBase, taskId) => {
+    if (!Number.isInteger(uidBase) || !Number.isInteger(gidBase) ||
+        typeof taskId !== "string" || !taskId.length)
+      throw new TypeError("Firecracker identity allocation requires UID/GID bases and task ID");
+    const seed = createHash("sha256").update(taskId).update(randomUUID()).digest().readUInt32BE(0) % poolSize;
+    for (let offset = 0; offset < poolSize; offset++) {
+      const slot = (seed + offset) % poolSize;
+      if (active.has(slot)) continue;
+      active.add(slot);
+      let released = false;
+      return {
+        uid: uidBase + slot,
+        gid: gidBase + slot,
+        release() {
+          if (released) return;
+          released = true;
+          active.delete(slot);
+        }
+      };
+    }
+    throw Object.assign(new Error("no free per-task Firecracker jailer identity remains"), {
+      code: "FIRECRACKER_IDENTITY_POOL_EXHAUSTED"
+    });
+  };
+}
 
 function hashMatches(actual, expected) {
   return typeof expected === "string" && /^[a-f0-9]{64}$/i.test(expected) &&
@@ -109,8 +140,11 @@ export async function inspectFirecrackerHost(env = process.env) {
   if (typeof process.getuid !== "function" || process.getuid() !== 0)
     return { ready: false, code: "FIRECRACKER_ROOT_REQUIRED", reason: "The host supervisor must have the required privileges to invoke jailer and manage KVM/cgroups." };
   const uid = Number(env.AVRONE_I2_FIRECRACKER_UID), gid = Number(env.AVRONE_I2_FIRECRACKER_GID);
-  if (!Number.isInteger(uid) || !Number.isInteger(gid) || uid < 1000 || gid < 1000 || uid === 65534 || gid === 65534)
-    return { ready: false, code: "FIRECRACKER_IDENTITY_INVALID", reason: "Firecracker must use a dedicated, non-system UID/GID (>=1000)." };
+  if (!Number.isInteger(uid) || !Number.isInteger(gid) || uid < 1000 || gid < 1000 ||
+      uid === 65534 || gid === 65534 ||
+      uid + FIRECRACKER_IDENTITY_POOL_SIZE - 1 > 2_000_000_000 ||
+      gid + FIRECRACKER_IDENTITY_POOL_SIZE - 1 > 2_000_000_000)
+    return { ready: false, code: "FIRECRACKER_IDENTITY_INVALID", reason: "Firecracker requires reserved, non-system UID/GID ranges of 4096 IDs each (base >=1000)." };
   try {
     const kvm = await lstat("/dev/kvm");
     if (!kvm.isCharacterDevice()) throw new Error("/dev/kvm is not a character device");
@@ -503,7 +537,8 @@ export function createFirecrackerDriver({
 }
 
 export function createFirecrackerExecutor({
-  env = process.env, tools = [], driver = createFirecrackerDriver({ env }), inspect = inspectFirecrackerHost
+  env = process.env, tools = [], driver = createFirecrackerDriver({ env }), inspect = inspectFirecrackerHost,
+  identityAllocator = createFirecrackerIdentityAllocator()
 } = {}) {
   async function status() {
     const hostStatus = await inspect(env);
@@ -538,26 +573,33 @@ export function createFirecrackerExecutor({
     if (signal?.aborted) throw signal.reason || new Error("microVM task canceled");
     const hostStatus = await inspect(env);
     if (!hostStatus.ready) throw Object.assign(new Error(hostStatus.reason), { code: hostStatus.code || "FIRECRACKER_NOT_READY" });
+    const lease = identityAllocator(hostStatus.uid, hostStatus.gid, request.task_id);
+    if (!lease || !Number.isInteger(lease.uid) || !Number.isInteger(lease.gid) || typeof lease.release !== "function")
+      throw new TypeError("Firecracker identity allocator returned an invalid lease");
     const identity = {
-      uid: hostStatus.uid, gid: hostStatus.gid,
+      uid: lease.uid, gid: lease.gid,
       memoryMiB: Math.max(512, Math.min(4096, Number(env.AVRONE_I2_FIRECRACKER_MEMORY_MIB) || 1536)),
       pids: Math.max(32, Math.min(512, Number(env.AVRONE_I2_FIRECRACKER_PIDS) || 128))
     };
-    const captured = new Map();
-    const domains = request.allowed_domains.map(domain => domain.toLowerCase().replace(/\.$/, ""));
-    const broker = createGuestBroker({ tools, domains, signal, captured });
-    const startedAt = new Date().toISOString();
-    await driver.run(request, { signal, identity, hostStatus, broker });
-    if (signal?.aborted) throw signal.reason || new Error("microVM task canceled");
-    return {
-      schema: RESPONSE_SCHEMA,
-      task_id: request.task_id,
-      status: "completed",
-      agent_id: GUEST_AGENT_ID,
-      started_at: startedAt,
-      completed_at: new Date().toISOString(),
-      results: [...captured.values()].slice(0, request.max_results)
-    };
+    try {
+      const captured = new Map();
+      const domains = request.allowed_domains.map(domain => domain.toLowerCase().replace(/\.$/, ""));
+      const broker = createGuestBroker({ tools, domains, signal, captured });
+      const startedAt = new Date().toISOString();
+      await driver.run(request, { signal, identity, hostStatus, broker });
+      if (signal?.aborted) throw signal.reason || new Error("microVM task canceled");
+      return {
+        schema: RESPONSE_SCHEMA,
+        task_id: request.task_id,
+        status: "completed",
+        agent_id: GUEST_AGENT_ID,
+        started_at: startedAt,
+        completed_at: new Date().toISOString(),
+        results: [...captured.values()].slice(0, request.max_results)
+      };
+    } finally {
+      lease.release();
+    }
   }
   return { status, execute };
 }

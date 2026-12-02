@@ -36,7 +36,7 @@ install -d -o root -g root -m 0755 "$MOUNT/usr/local/sbin" "$MOUNT/etc/systemd/s
 install -o root -g root -m 0755 "$WORKER" "$MOUNT/usr/local/sbin/avrone-i2-vsock-worker"
 install -o root -g root -m 0644 "$UNIT" "$MOUNT/etc/systemd/system/avrone-i2-vsock-worker.service"
 
-if ! chroot "$MOUNT" getent passwd avrone >/dev/null 2>&1; then
+if ! grep -q '^avrone:' "$MOUNT/etc/passwd"; then
   chroot "$MOUNT" useradd --system --home-dir /nonexistent --shell /usr/sbin/nologin avrone
 fi
 chroot "$MOUNT" systemctl enable avrone-i2-vsock-worker.service

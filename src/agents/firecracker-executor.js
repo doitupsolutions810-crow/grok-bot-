@@ -155,6 +155,9 @@ export async function inspectFirecrackerHost(env = process.env) {
     const kvm = await lstat("/dev/kvm");
     if (!kvm.isCharacterDevice()) throw new Error("/dev/kvm is not a character device");
     await access("/dev/kvm", 6);
+    const vhostVsock = await lstat("/dev/vhost-vsock");
+    if (!vhostVsock.isCharacterDevice()) throw new Error("/dev/vhost-vsock is not a character device; host CONFIG_VHOST_VSOCK is required");
+    await access("/dev/vhost-vsock", 6);
     const requiredControllers = ["cpu", "memory", "pids"];
     const controllers = (await readFile("/sys/fs/cgroup/cgroup.controllers", "utf8")).trim().split(/\s+/);
     const missingControllers = requiredControllers.filter(name => !controllers.includes(name));
@@ -181,6 +184,8 @@ export async function inspectFirecrackerHost(env = process.env) {
         manifest.firecracker_version !== env.AVRONE_I2_FIRECRACKER_VERSION ||
         manifest.architecture !== process.arch ||
         manifest.firecracker_static_build !== true ||
+        manifest.guest_vsock_support !== true ||
+        !/^[a-f0-9]{64}$/i.test(manifest.guest_kernel_config_sha256 || "") ||
         manifest.guest_worker?.path !== "/usr/local/sbin/avrone-i2-vsock-worker" ||
         manifest.guest_worker?.statically_pinned !== true ||
         !/^[a-f0-9]{64}$/i.test(manifest.guest_worker?.sha256 || "")) {

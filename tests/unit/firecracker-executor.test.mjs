@@ -9,6 +9,7 @@ import {
   buildFirecrackerConfig,
   buildJailerArgs,
   createFirecrackerExecutor,
+  createFirecrackerIdentityAllocator,
   inspectFirecrackerHost
 } from "../../src/agents/firecracker-executor.js";
 import { getResearchExecutionStatus } from "../../src/agents/research-isolation.js";
@@ -48,6 +49,32 @@ function socketRequest(socketPath, request) {
     });
   });
 }
+
+test("Firecracker identity allocator leases unique UID/GID pairs and releases them idempotently", () => {
+  const allocate = createFirecrackerIdentityAllocator(2);
+  const first = allocate(100_000, 100_000, "task-a");
+  const second = allocate(100_000, 100_000, "task-b");
+  assert.notEqual(first.uid, second.uid);
+  assert.notEqual(first.gid, second.gid);
+  assert.ok(first.uid >= 100_000 && first.uid <= 100_001);
+  assert.ok(second.uid >= 100_000 && second.uid <= 100_001);
+  assert.throws(
+    () => allocate(100_000, 100_000, "task-c"),
+    error => error.code === "FIRECRACKER_IDENTITY_POOL_EXHAUSTED"
+  );
+  first.release();
+  first.release();
+  const third = allocate(100_000, 100_000, "task-c");
+  assert.ok([first.uid, first.gid].includes(third.uid) || [second.uid, second.gid].includes(third.uid));
+  third.release();
+  second.release();
+});
+
+test("Firecracker identity allocator rejects invalid pool sizes and bases", () => {
+  assert.throws(() => createFirecrackerIdentityAllocator(0), /pool size/);
+  const allocate = createFirecrackerIdentityAllocator(1);
+  assert.throws(() => allocate(1, 100_000, "bad"), /UID\/GID bases/);
+});
 
 test("Firecracker host preflight is disabled unless mode, assets, KVM and pinned identities are configured", async () => {
   const status = await inspectFirecrackerHost({});
@@ -175,6 +202,7 @@ test("Firecracker guest broker restricts search and scrape to task domains and c
     env: { AVRONE_I2_EXECUTION_MODE: "firecracker" },
     tools,
     inspect: async () => hostStatus,
+    identityAllocator: (uidBase, gidBase) => ({ uid: uidBase, gid: gidBase, release() {} }),
     driver
   });
   t.after(async () => { if (capturedBrokerPath) await unlink(capturedBrokerPath).catch(() => {}); });

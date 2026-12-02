@@ -88,13 +88,15 @@ test("jailer arguments enforce a non-system identity and bounded cgroup/resource
     id: randomUUID(),
     firecrackerBin: "/opt/firecracker/firecracker",
     jailRootBase: "/run/avrone-fc",
-    uid: 10001,
-    gid: 10001,
+    uid: 100000,
+    gid: 100000,
     memoryMiB: 1536,
     pids: 128,
     vcpus: 1
   });
   assert.ok(args.includes("--new-pid-ns"));
+  assert.ok(args.includes("--parent-cgroup"));
+  assert.ok(args.includes("avrone-i2"));
   assert.ok(args.includes("--cgroup-version"));
   assert.ok(args.includes("memory.max=1610612736"));
   assert.ok(args.includes("pids.max=128"));

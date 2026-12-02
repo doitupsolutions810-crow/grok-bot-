@@ -195,3 +195,51 @@ test("netguard checks every redirect against the task's domain allowlist", async
     else process.env.WEB_ALLOW_PRIVATE = previousPrivate;
   }
 });
+
+test("Firecracker execution mode dispatches to the guest executor without host-agent fallback", async () => {
+  let guestCalls = 0;
+  let hostCalls = 0;
+  const expected = {
+    schema: "avrone-i2.grok-dispatch-response/v1",
+    task_id: request().task_id,
+    status: "completed",
+    agent_id: "grok-researcher",
+    started_at: "2026-12-02T00:00:00.000Z",
+    completed_at: "2026-12-02T00:00:01.000Z",
+    results: []
+  };
+  const service = createAvroneResearchDispatch({
+    token: "secret",
+    getAgent: () => ({ id: "grok-researcher" }),
+    runAgent: async () => { hostCalls += 1; throw new Error("host path must not run"); },
+    executionMode: () => "firecracker",
+    firecrackerExecutor: {
+      execute: async (body, { signal }) => {
+        guestCalls += 1;
+        assert.equal(body.task_id, request().task_id);
+        assert.ok(signal);
+        return expected;
+      }
+    }
+  });
+  const result = await service.execute(request(), "secret");
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.body, expected);
+  assert.equal(guestCalls, 1);
+  assert.equal(hostCalls, 0);
+});
+
+test("Firecracker dispatch reports executor preflight loss as unavailable, not host fallback", async () => {
+  const service = createAvroneResearchDispatch({
+    token: "secret",
+    getAgent: () => ({ id: "grok-researcher" }),
+    runAgent: async () => { throw new Error("host fallback must not run"); },
+    executionMode: "firecracker",
+    firecrackerExecutor: {
+      execute: async () => { throw Object.assign(new Error("KVM disappeared"), { code: "FIRECRACKER_PREFLIGHT_FAILED" }); }
+    }
+  });
+  const result = await service.execute(request(), "secret");
+  assert.equal(result.status, 503);
+  assert.equal(result.body.code, "FIRECRACKER_PREFLIGHT_FAILED");
+});

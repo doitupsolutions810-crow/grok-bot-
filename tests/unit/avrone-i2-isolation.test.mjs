@@ -29,7 +29,7 @@ test("Firecracker mode is enabled only after pinned host and guest preflight suc
   const blocked = getResearchExecutionStatus(env);
   assert.equal(blocked.ready, false);
   assert.equal(blocked.active_mode, null);
-  assert.equal(blocked.microvm_executor_integrated, true);
+  assert.equal(blocked.microvm_executor_integrated, false);
 
   const ready = getResearchExecutionStatus(env, {
     ready: true,

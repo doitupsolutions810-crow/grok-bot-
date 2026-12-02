@@ -41,31 +41,7 @@ export function validateAvroneDispatchRequest(body) {
   return errors;
 }
 
-function parseAgentResults(answer, domains, maxResults) {
-  const text = String(answer || "").trim().slice(0, 120_000);
-  const fenced = text.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
-  let parsed;
-  try { parsed = JSON.parse(fenced ? fenced[1] : text); }
-  catch { throw new Error("research agent did not return the required JSON evidence object"); }
-  if (!record(parsed) || !Array.isArray(parsed.results)) throw new Error("research agent response must contain a results array");
-  const results = [];
-  for (const item of parsed.results.slice(0, maxResults)) {
-    if (!record(item) || !allowedUrl(item.url, domains)) continue;
-    const content = String(item.content || item.excerpt || "").trim().slice(0, MAX_EXCERPT_CHARS);
-    if (!content) continue;
-    const title = String(item.title || new URL(item.url).hostname).trim().slice(0, 512);
-    const published = item.published_date || item.published_at || null;
-    results.push({
-      url: item.url,
-      title,
-      content,
-      ...(typeof published === "string" && published.length <= 64 ? { published_date: published } : {})
-    });
-  }
-  return results;
-}
-
-function scopedTools(tools, domains, signal) {
+function scopedTools(tools, domains, signal, captured) {
   const search = tools.find(tool => tool.name === "web.search");
   const scrape = tools.find(tool => tool.name === "web.scrape");
   if (!search || !scrape) throw new Error("Grok-Bot read-only research tools are unavailable");
@@ -104,13 +80,21 @@ function scopedTools(tools, domains, signal) {
         }, { signal, allowHost });
         if (result?.error) return result;
         if (!allowedUrl(result?.url || args.url, domains)) return { error: "redirect target is outside this task's domain allowlist" };
+        if (!Number.isInteger(result?.status) || result.status < 200 || result.status >= 300)
+          return { error: "source page did not return a successful HTTP status" };
+        const excerpt = String(result.text || "").trim().slice(0, MAX_EXCERPT_CHARS);
+        const title = String(result.title || "").slice(0, 512);
+        if (excerpt) {
+          const sourceUrl = result.url || args.url;
+          captured.set(sourceUrl, { url: sourceUrl, title, content: excerpt });
+        }
         return {
           status: result.status,
           url: result.url || args.url,
-          title: String(result.title || "").slice(0, 512),
+          title,
           description: String(result.description || "").slice(0, 1000),
           headings: Array.isArray(result.headings) ? result.headings.slice(0, 20).map(x => String(x).slice(0, 300)) : [],
-          text: String(result.text || "").slice(0, 12_000),
+          text: excerpt,
           truncated: Boolean(result.truncated)
         };
       }
@@ -168,7 +152,8 @@ export function createAvroneResearchDispatch({
     try {
       const configuredAgent = getAgent("grok-researcher");
       if (!configuredAgent) return { status: 503, body: { error: "grok-researcher agent is not configured", code: "DISPATCH_AGENT_UNAVAILABLE" } };
-      const availableTools = scopedTools(tools, domains, controller.signal);
+      const captured = new Map();
+      const availableTools = scopedTools(tools, domains, controller.signal, captured);
       const agent = {
         ...configuredAgent,
         id: "grok-researcher",
@@ -208,7 +193,9 @@ export function createAvroneResearchDispatch({
         ctx: context
       });
       if (controller.signal.aborted) throw abortError(controller.signal);
-      const results = parseAgentResults(answer, domains, body.max_results);
+      // Evidence content comes only from successful, allowlisted web.scrape tool receipts.
+      // The model's final text is untrusted and is deliberately not used as source evidence.
+      const results = [...captured.values()].slice(0, body.max_results);
       const completedAt = now().toISOString();
       return {
         status: 200,

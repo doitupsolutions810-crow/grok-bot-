@@ -291,7 +291,7 @@ function allowedUrl(raw, domains) {
     domains.some(domain => host === domain || host.endsWith("." + domain));
 }
 
-function createGuestBroker({ tools, domains, signal, captured }) {
+function createGuestBroker({ tools, domains, signal, captured, maxResults = 10 }) {
   const search = tools.find(tool => tool.name === "web.search");
   const scrape = tools.find(tool => tool.name === "web.scrape");
   if (!search || !scrape) throw new Error("Firecracker guest broker requires web.search and web.scrape host adapters");
@@ -322,13 +322,14 @@ function createGuestBroker({ tools, domains, signal, captured }) {
         query,
         results: (Array.isArray(response?.results) ? response.results : [])
           .filter(item => allowedUrl(item?.url, domains))
-          .slice(0, 10)
+          .slice(0, Math.max(1, Math.min(10, maxResults)))
           .map(item => ({ title: String(item.title || "").slice(0, 512), url: item.url, snippet: String(item.snippet || "").slice(0, 1200) }))
       };
     }
     if (payload.op === "web.scrape") {
       const url = payload.args?.url;
       if (!allowedUrl(url, domains)) return { error: "URL is outside this task's HTTPS domain allowlist" };
+      if (captured.size >= maxResults) return { error: "task reached its maximum number of captured sources" };
       const response = await scrape.run({
         url,
         find: typeof payload.args?.find === "string" ? payload.args.find.slice(0, 200) : undefined,
@@ -640,7 +641,7 @@ export function createFirecrackerExecutor({
     try {
       const captured = new Map();
       const domains = request.allowed_domains.map(domain => domain.toLowerCase().replace(/\.$/, ""));
-      const broker = createGuestBroker({ tools, domains, signal, captured });
+      const broker = createGuestBroker({ tools, domains, signal, captured, maxResults: request.max_results });
       const startedAt = new Date().toISOString();
       await driver.run(request, { signal, identity, hostStatus, broker });
       if (signal?.aborted) throw signal.reason || new Error("microVM task canceled");

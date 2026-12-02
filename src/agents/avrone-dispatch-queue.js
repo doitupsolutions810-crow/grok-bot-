@@ -301,6 +301,7 @@ export function createAvroneDispatchQueueRunner({
 
   async function run(job, controller) {
     const heartbeatTimer = setInterval(() => {
+      if (closed) return;
       if (!queue.heartbeat(job.task_id, workerId, leaseMs)) controller.abort(new Error("dispatch lease lost or cancellation requested"));
     }, Math.max(1000, Math.floor(leaseMs / 3)));
     heartbeatTimer.unref?.();
@@ -360,13 +361,17 @@ export function createAvroneDispatchQueueRunner({
     return result;
   }
 
-  function close() {
+  async function close({ graceMs = 5000 } = {}) {
     closed = true;
     if (timer) clearInterval(timer);
     for (const [taskId, controller] of running) {
       shuttingDown.add(taskId);
       controller.abort(new Error("queue runner shutting down"));
     }
+    const deadline = Date.now() + Math.max(0, Math.min(15_000, Number(graceMs) || 0));
+    while (running.size && Date.now() < deadline)
+      await new Promise(resolve => setTimeout(resolve, 25));
+    return { drained: running.size === 0, active: running.size };
   }
 
   return { start, pump, cancel, close, activeCount: () => running.size, workerId, concurrency: limit };

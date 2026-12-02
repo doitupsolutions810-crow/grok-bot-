@@ -1,13 +1,14 @@
 ---
 name: incident-triage
-description: Triage a failed production incident end-to-end: reproduce, assess blast radius, stabilize, verify recovery, and write the postmortem.
+description: Playbook for triaging a production incident end-to-end: reproduce, assess blast radius, stabilize, verify recovery, and write the postmortem.
 ---
 
 # Incident Triage Playbook
 
 Use this checklist in order. Keep the incident record in `task.board` so the
 rest of the squad can see current ownership and status. Tool calls must remain
-inside the assigned sandbox and capability grants.
+inside the assigned sandbox and capability grants. Use the agent's terminal only
+when the task requires command execution; do not assume host-level access.
 
 1. Reproduce the failure with `shell`; use a bounded `python` script when a
    deterministic request, parser, or data-state reproducer is needed. Record

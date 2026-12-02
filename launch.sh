@@ -73,6 +73,7 @@ fi
 
 say "2. Grok Bot (full profile; strict live self-tests gate readiness)"
 [ -f .env ] || cp .env.full .env
+bash scripts/prepare-volumes.sh
 docker compose --profile full up -d --build
 ./scripts/wait-boot.sh "$VERIFY_BOOT_TIMEOUT_SECONDS"
 

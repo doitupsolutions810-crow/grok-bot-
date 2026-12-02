@@ -23,3 +23,22 @@ test("unknown execution modes fail closed", () => {
   const status = getResearchExecutionStatus({ AVRONE_I2_EXECUTION_MODE: "docker-privileged" });
   assert.equal(status.ready, false);
 });
+
+test("Firecracker mode is enabled only after pinned host and guest preflight succeeds", () => {
+  const env = { AVRONE_I2_EXECUTION_MODE: "firecracker" };
+  const blocked = getResearchExecutionStatus(env);
+  assert.equal(blocked.ready, false);
+  assert.equal(blocked.active_mode, null);
+  assert.equal(blocked.microvm_executor_integrated, true);
+
+  const ready = getResearchExecutionStatus(env, {
+    ready: true,
+    uid: 10001,
+    gid: 10001,
+    code: "FIRECRACKER_HOST_READY"
+  });
+  assert.equal(ready.ready, true);
+  assert.equal(ready.active_mode, "firecracker");
+  assert.equal(ready.isolation_boundary, "firecracker-jailer-kvm-vsock-no-guest-network");
+  assert.equal(ready.production_ready, false);
+});

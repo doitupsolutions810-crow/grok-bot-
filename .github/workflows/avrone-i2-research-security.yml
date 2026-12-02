@@ -8,6 +8,7 @@ on:
       - "src/agents/research-env.js"
       - "src/agents/nodes.js"
       - "tests/unit/avrone-i2-research-security.test.mjs"
+      - "tests/unit/edge.test.mjs"
       - ".env.example"
       - "docker-compose.yml"
       - ".github/workflows/avrone-i2-research-security.yml"

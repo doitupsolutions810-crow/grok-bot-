@@ -2,6 +2,7 @@ services:
   socket-proxy:
     image: tecnativa/docker-socket-proxy:latest
     restart: unless-stopped
+    networks: [docker-control]
     environment:
       PING: 1
       INFO: 1
@@ -21,6 +22,7 @@ services:
     container_name: grok-bot
     restart: unless-stopped
     init: true
+    networks: [default, docker-control]
     user: "${PUID:-1000}:${PGID:-1000}"
     read_only: true
     cap_drop: ["ALL"]
@@ -106,6 +108,10 @@ services:
     volumes:
       - comfyui_models:/home/user/comfyui/models
       - ./data/images:/output
+
+networks:
+  docker-control:
+    internal: true
 
 volumes:
   ollama_models:

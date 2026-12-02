@@ -196,9 +196,12 @@ function createGuestBroker({ tools, domains, signal, captured }) {
       throw new Error("guest broker request must be an object with an operation");
     if (signal?.aborted) throw signal.reason || new Error("guest task canceled");
     if (payload.op === "model.chat") {
-      if (!Array.isArray(payload.messages) || payload.messages.length > 40 ||
-          JSON.stringify(payload.messages).length > 100_000)
-        throw new Error("guest model context exceeds the broker limit");
+      if (!Array.isArray(payload.messages) || payload.messages.length < 2 || payload.messages.length > 40 ||
+          JSON.stringify(payload.messages).length > 100_000 ||
+          payload.messages.some((message, index) => !message || typeof message !== "object" || Array.isArray(message) ||
+            !["system", "user", "assistant", "tool"].includes(message.role) ||
+            (message.role === "system" && index !== 0)))
+        throw new Error("guest model context exceeds the broker contract");
       return { message: await chatRoute(payload.messages, toolDefinitions, { mode: "chat", signal }) };
     }
     if (payload.op === "web.search") {
@@ -279,9 +282,10 @@ function createGuestBroker({ tools, domains, signal, captured }) {
         server.once("error", reject);
         server.listen(socketPath, resolve);
       });
+      if (!Number.isInteger(identity?.uid) || !Number.isInteger(identity?.gid))
+        throw new TypeError("Firecracker broker requires an explicit jailer UID/GID");
+      await chown(socketPath, identity.uid, identity.gid);
       await chmod(socketPath, 0o600);
-      if (identity?.uid !== undefined && identity?.gid !== undefined)
-        await chown(socketPath, identity.uid, identity.gid);
       return () => new Promise(resolve => server.close(() => resolve()));
     }
   };
@@ -433,6 +437,7 @@ export function createFirecrackerExecutor({
     if (typeof request?.objective !== "string" || request.objective.length < 8 || request.objective.length > 4000) errors.push("objective invalid");
     if (!Array.isArray(request?.allowed_domains) || !request.allowed_domains.length || request.allowed_domains.length > 100) errors.push("allowed_domains invalid");
     if (!Number.isInteger(request?.max_results) || request.max_results < 1 || request.max_results > 10) errors.push("max_results invalid");
+    if (!Number.isInteger(request?.max_steps) || request.max_steps < 1 || request.max_steps > 500) errors.push("max_steps invalid");
     if (!Number.isInteger(request?.max_duration_seconds) || request.max_duration_seconds < 1 || request.max_duration_seconds > 30) errors.push("max_duration_seconds invalid");
     if (errors.length) throw new TypeError(errors.join("; "));
     if (signal?.aborted) throw signal.reason || new Error("microVM task canceled");
@@ -444,14 +449,17 @@ export function createFirecrackerExecutor({
       pids: Math.max(32, Math.min(512, Number(env.AVRONE_I2_FIRECRACKER_PIDS) || 128))
     };
     const captured = new Map();
-    const broker = createGuestBroker({ tools, domains: request.allowed_domains, signal, captured });
+    const domains = request.allowed_domains.map(domain => domain.toLowerCase().replace(/\.$/, ""));
+    const broker = createGuestBroker({ tools, domains, signal, captured });
+    const startedAt = new Date().toISOString();
     await driver.run(request, { signal, identity, hostStatus, broker });
+    if (signal?.aborted) throw signal.reason || new Error("microVM task canceled");
     return {
       schema: RESPONSE_SCHEMA,
       task_id: request.task_id,
       status: "completed",
       agent_id: GUEST_AGENT_ID,
-      started_at: new Date().toISOString(),
+      started_at: startedAt,
       completed_at: new Date().toISOString(),
       results: [...captured.values()].slice(0, request.max_results)
     };

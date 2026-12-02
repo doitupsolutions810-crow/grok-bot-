@@ -13,7 +13,7 @@ on:
       - "src/agents/firecracker-executor.js"
       - "guest/firecracker/**"
       - "scripts/build-firecracker-guest-image.sh"
-      - "tests/unit/avrone-i2-firecracker-executor.test.mjs"
+      - "tests/unit/firecracker-executor.test.mjs"
       - "tests/unit/avrone-i2-dispatch-queue.test.mjs"
       - "src/agents/avrone-dispatch-queue.js"
       - "src/agents/runtime.js"
@@ -41,7 +41,7 @@ on:
       - "src/agents/firecracker-executor.js"
       - "guest/firecracker/**"
       - "scripts/build-firecracker-guest-image.sh"
-      - "tests/unit/avrone-i2-firecracker-executor.test.mjs"
+      - "tests/unit/firecracker-executor.test.mjs"
       - "src/agents/avrone-dispatch-queue.js"
       - "src/agents/runtime.js"
       - "src/router.js"
@@ -73,5 +73,10 @@ jobs:
         run: node --test tests/unit/avrone-i2-research-security.test.mjs
       - name: Test AVRONE-I2 dispatch queue and execution isolation contracts
         run: node --test tests/unit/avrone-i2-dispatch.test.mjs tests/unit/avrone-i2-dispatch-queue.test.mjs tests/unit/avrone-i2-isolation.test.mjs
+      - name: Test Firecracker guest executor and validate guest build inputs
+        run: |
+          node --test tests/unit/firecracker-executor.test.mjs
+          python3 -m py_compile guest/firecracker/avrone-i2-vsock-worker.py
+          bash -n scripts/build-firecracker-guest-image.sh
       - name: Test full offline suite
         run: npm test

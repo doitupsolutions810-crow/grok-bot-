@@ -70,6 +70,7 @@ test("dispatch exposes only allowlist-scoped read tools and returns bounded cand
   assert.equal(result.status, 200);
   assert.equal(result.body.results.length, 1);
   assert.equal(result.body.results[0].content, sourceText);
+  assert.equal(result.body.results[0].title, "Allowed page");
   assert.deepEqual(calls, []);
   assert.equal(service.activeCount(), 0);
 });

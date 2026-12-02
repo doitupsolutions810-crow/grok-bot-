@@ -12,7 +12,7 @@ servers, and runs live self-tests (`BOOT_STRICT`) before serving traffic.
 ## Quick start (any Docker host)
 
 ```bash
-cp .env.example .env
+bash scripts/prepare-volumes.sh
 docker compose up -d --build
 # watch the live boot: images pulled, models pulled, MCP handshake, self-tests
 docker compose logs -f grok-bot
@@ -31,6 +31,20 @@ docker compose --profile full up -d --build
 ```
 
 Open `http://localhost:3000` — the web console (Chat · Team · Runs · Ledger · Approvals).
+
+The Docker API socket proxy is isolated on a private Compose control network and is
+reachable only by Grok Bot. It still permits the container lifecycle operations
+needed for agent nodes; it is an API filter, not a full authorization broker
+against a compromised Grok Bot process. Do not use this configuration as a
+multi-tenant security boundary until a policy-aware Docker broker and isolated
+per-tenant daemon are deployed.
+
+The Grok Bot service runs as an unprivileged UID/GID. The preparation script creates
+the persistent bind-mount directories and writes `PUID`/`PGID` into `.env` for
+the account running the script. When invoking Compose directly on a different host,
+set those values to the owner of `data/` and `config/`. The API binds to
+`127.0.0.1:3000` by default; set `PUBLISH_ADDR=0.0.0.0` only when remote access
+is intentional and the host firewall and API authentication are configured.
 
 To verify the stack without GitHub Actions, run `./verify.sh`. It waits up to 60 minutes by default for a true ready state, detects early crashes/restart loops, runs the real live suite, and writes the verdict to `data/VERIFY.md`. Use `VERIFY_BOOT_TIMEOUT_SECONDS=7200 ./verify.sh` on slower hosts. A skipped AVRONE check is reported as **partial**, not system-green.
 
@@ -129,7 +143,7 @@ docker compose exec grok-bot node tests/live.test.js
 
 The two halves of the system conclude into one:
 
-- **Grok Bot → AVRONE:** the `avrone.squad` tool lets any Grok Bot agent delegate a whole task to AVRONE's own squad (plan → parallel workers with real tools → lead merge; `mode: "deep"` adds adversarial review waves). Set `AVRONE_URL` (e.g. `http://host.docker.internal:8710`) and it's live; AVRONE answers through its plain `/api/chat`.
+- **Grok Bot → AVRONE:** the `avrone.squad` tool delegates a task to AVRONE's squad through `POST /api/chat`. Set `AVRONE_URL` and a random `AVRONE_BRIDGE_TOKEN` (at least 16 characters; use 32+ random bytes) in Grok Bot's `.env`, and set the exact same `AVRONE_BRIDGE_TOKEN` in the Avrone Daemon environment. The credential is accepted only on `/api/chat`; it does not authorize admin, terminal, checkpoint, or fleet APIs. Do not substitute `AVRONE_ADMIN_TOKEN` or enable `AVRONE_PUBLIC_ACCESS=all` to make the bridge work.
 - **AVRONE → Grok Bot:** AVRONE agents already ship the `http_request` tool, so they call Grok Bot's API directly — e.g. `http_request POST http://localhost:3000/api/chat {"message": "...", "mode": "squad"}` — reaching this terminal, browser, team and ledger.
 - **MCP, both ways:** `avrone-mcp` exposes AVRONE to any MCP client (`avrone_squad`, `avrone_chat`, `avrone_deep`, `avrone_tools`); Grok Bot handshakes MCP servers at boot from `config/agents.json`.
 

@@ -5,7 +5,7 @@
 set -u
 
 REPORT="data/VERIFY.md"
-AVRONE_DIR="${AVRONE_DIR:-../Avrone}"
+AVRONE_DIR="${AVRONE_DIR:-../avrone-daemon}"
 VERIFY_REQUIRE_AVRONE="${VERIFY_REQUIRE_AVRONE:-false}"
 FAILED=0
 SKIPPED=0
@@ -65,11 +65,40 @@ fi
 if [ "$FAILED" -eq 0 ]; then
   step "Docker CLI, Compose v2, and daemon access" sh -c 'command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1 && docker info >/dev/null 2>&1' || true
 fi
+
+if [ "$FAILED" -eq 0 ]; then
+  step "prepare persistent bind mounts and private bridge network" bash scripts/prepare-volumes.sh || true
+fi
+if [ "$FAILED" -eq 0 ] && [ -d "$AVRONE_DIR" ]; then
+  step "configure scoped Grok-to-Avrone bridge" bash scripts/setup-avrone-bridge.sh "$AVRONE_DIR" || true
+  if [ "$FAILED" -eq 0 ]; then
+    step "Avrone Compose configuration" sh -c 'cd "$AVRONE_DIR" && docker compose config --quiet' || true
+  fi
+  if [ "$FAILED" -eq 0 ]; then
+    step "start canonical Avrone Daemon service" sh -c 'cd "$AVRONE_DIR" && docker compose up -d --build' || true
+  fi
+  if [ "$FAILED" -eq 0 ]; then
+    step "Avrone API readiness on host loopback" sh -c '
+      i=0
+      while [ "$i" -lt "${VERIFY_AVRONE_TIMEOUT_SECONDS:-300}" ]; do
+        curl --connect-timeout 2 --max-time 4 -fsS http://127.0.0.1:8710/api/status >/dev/null && exit 0
+        i=$((i + 5)); sleep 5
+      done
+      exit 1
+    ' || true
+  fi
+elif [ "$FAILED" -eq 0 ] && { [ "$VERIFY_REQUIRE_AVRONE" = "true" ] || [ "$VERIFY_REQUIRE_AVRONE" = "1" ]; }; then
+  require_avrone_failure "repository not found at AVRONE_DIR=$AVRONE_DIR"
+fi
 if [ "$FAILED" -eq 0 ]; then
   step "compose config check (core + full profile)" sh -c 'docker compose config --quiet && docker compose --profile full config --quiet' || true
 fi
 if [ "$FAILED" -eq 0 ]; then
   step "boot the full stack (build + up, strict self-test gate)" docker compose --profile full up -d --build || true
+fi
+
+if [ "$FAILED" -eq 0 ] && [ -d "$AVRONE_DIR" ]; then
+  step "Avrone service reachable from Grok over internal Docker network" docker compose exec -T grok-bot node -e 'fetch(process.env.AVRONE_URL + "/api/status", { signal: AbortSignal.timeout(5000) }).then(async r => { if (!r.ok) process.exit(1); const j = await r.json(); if (!j || typeof j !== "object") process.exit(1); console.log("Avrone reachable over private service network"); }).catch(e => { console.error(e.message); process.exit(1); })' || true
 fi
 if [ "$FAILED" -eq 0 ]; then
   step "boot self-test gate (ready:true; bounded restart detection)" ./scripts/wait-boot.sh "${VERIFY_BOOT_TIMEOUT_SECONDS:-3600}" || true

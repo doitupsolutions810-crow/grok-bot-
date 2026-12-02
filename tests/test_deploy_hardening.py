@@ -1,4 +1,4 @@
-"""Static checks that the deploy surface stays least-privilege. No Docker needed."""
+"""Static least-privilege checks for the current Grok Bot Compose deployment."""
 from __future__ import annotations
 
 import re
@@ -7,55 +7,97 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-DOCKERFILE = (ROOT / "Dockerfile").read_text()
+DOCKERFILE = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+COMPOSE = ROOT / "docker-compose.yml"
 
 
-def _compose():
+def _compose_doc():
     yaml = pytest.importorskip("yaml")
-    return yaml.safe_load((ROOT / "docker-compose.yml").read_text())["services"]["avrone"]
+    return yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
+
+
+def _services():
+    return _compose_doc()["services"]
 
 
 def test_dockerfile_runs_as_non_root():
     users = re.findall(r"^USER\s+(\S+)", DOCKERFILE, re.M)
-    assert users and users[-1] not in ("root", "0", "0:0")
-    # USER comes after the install steps and before CMD
-    assert DOCKERFILE.index("pip install") < DOCKERFILE.rindex("USER ") < DOCKERFILE.index("CMD")
+    assert users and users[-1] == "node"
+    assert DOCKERFILE.index("npm install --omit=dev") < DOCKERFILE.rindex("USER node") < DOCKERFILE.index("CMD")
+    assert 'CMD ["node", "src/server.js"]' in DOCKERFILE
 
 
-def test_dockerfile_network_off_and_healthcheck():
-    assert "AVRONE_ALLOW_NETWORK=false" in DOCKERFILE
+def test_dockerfile_has_healthcheck_and_expected_port():
     assert re.search(r"^HEALTHCHECK .*", DOCKERFILE, re.M)
-    assert "/api/status" in DOCKERFILE
-    # same paths/ports as before (backward compatible)
-    for kv in ("AVRONE_PORT=8710", "AVRONE_WORKSPACE=/srv/workspace", "AVRONE_DATA_DIR=/srv/data"):
-        assert kv in DOCKERFILE
-    assert 'CMD ["avrone"]' in DOCKERFILE and "EXPOSE 8710" in DOCKERFILE
+    assert "/api/health" in DOCKERFILE
+    assert "EXPOSE 3000" in DOCKERFILE
+    assert "COPY --chown=node:node . ." in DOCKERFILE
 
 
-def test_compose_least_privilege():
-    svc = _compose()
+def test_grok_compose_least_privilege():
+    services = _services()
+    svc = services["grok-bot"]
     assert svc["cap_drop"] == ["ALL"]
     assert "no-new-privileges:true" in svc["security_opt"]
-    assert not svc.get("privileged")
-    assert str(svc["read_only"]).startswith("${AVRONE_READ_ONLY:-true}") or svc["read_only"] is True
-    assert "/tmp" in svc["tmpfs"]
-    assert svc["user"].startswith("${AVRONE_UID:-1000}")
+    assert svc["read_only"] is True
     assert svc["init"] is True
+    assert svc["user"] == "${PUID:-1000}:${PGID:-1000}"
+    assert any(entry.startswith("/tmp:rw,noexec,nosuid") for entry in svc["tmpfs"])
+    assert not svc.get("privileged", False)
+    assert "/var/run/docker.sock:/var/run/docker.sock" not in svc.get("volumes", [])
+    assert svc["environment"]["DOCKER_HOST"] == "tcp://socket-proxy:2375"
 
 
-def test_compose_defaults_locked_down_but_compatible():
-    svc = _compose()
-    env = svc["environment"]
-    assert env["AVRONE_ALLOW_NETWORK"] == "${AVRONE_ALLOW_NETWORK:-false}"
-    assert env["AVRONE_HOST"] == "0.0.0.0" and env["AVRONE_DATA_DIR"] == "/srv/data"
-    assert svc["ports"] == ["${AVRONE_PUBLISH_ADDR:-127.0.0.1}:${AVRONE_PUBLISH_PORT:-8710}:8710"]
-    # unchanged contract: build, env_file, volumes, host gateway
-    assert svc["build"] == "." and svc["env_file"] == ".env"
-    assert "./data:/srv/data" in svc["volumes"]
-    assert "/var/run/docker.sock:/var/run/docker.sock" in svc["volumes"]
+def test_socket_proxy_isolated_from_other_sidecars():
+    services = _services()
+    assert services["socket-proxy"]["networks"] == ["docker-control"]
+    assert set(services["grok-bot"]["networks"]) == {"default", "docker-control", "avrone-grok-bridge"}
+    assert _compose_doc().get("networks", {}).get("docker-control", {}).get("internal") is True
+
+
+def test_avrone_bridge_uses_shared_external_network():
+    doc = _compose_doc()
+    services = doc["services"]
+    networks = doc.get("networks", {})
+    assert "avrone-grok-bridge" in services["grok-bot"]["networks"]
+    assert networks["avrone-grok-bridge"]["external"] is True
+    assert networks["avrone-grok-bridge"]["name"] == "${AVRONE_BRIDGE_NETWORK:-avrone-grok-bridge}"
+
+
+def test_socket_proxy_has_explicit_endpoint_allowlist():
+    proxy = _services()["socket-proxy"]["environment"]
+    assert proxy["CONTAINERS"] == 1
+    assert proxy["EXEC"] == 1
+    assert proxy["POST"] == 1
+    assert proxy["PULL"] == 1
+    assert proxy["IMAGES"] == 1
+    assert proxy["NETWORKS"] == 0
+    assert proxy["VOLUMES"] == 0
+
+
+def test_compose_defaults_to_loopback_and_persistent_state_is_explicit():
+    svc = _services()["grok-bot"]
+    assert svc["ports"] == ["${PUBLISH_ADDR:-127.0.0.1}:${PUBLISH_PORT:-3000}:3000"]
+    assert svc["environment"]["API_AUTH"] == "${API_AUTH:-on}"
+    assert svc["environment"]["RAG_ALLOW_SECRETS"] == "${RAG_ALLOW_SECRETS:-false}"
+    assert "./data:/app/data" in svc["volumes"]
+    assert "./skills:/app/skills:ro" in svc["volumes"]
     assert svc["extra_hosts"] == ["host.docker.internal:host-gateway"]
 
 
-def test_dockerignore_keeps_secrets_out():
-    lines = (ROOT / ".dockerignore").read_text().splitlines()
-    assert ".env" in lines and "data/" in lines and "workspace/" in lines
+def test_bridge_bootstrap_generates_secrets_and_rejects_non_internal_networks():
+    script = (ROOT / "scripts" / "setup-avrone-bridge.sh").read_text(encoding="utf-8")
+    assert "openssl rand -hex 32" in script
+    assert "docker network create --driver bridge --internal" in script
+    assert 'INTERNAL="$(docker network inspect --format \'{{.Internal}}\' "$NETWORK")"' in script
+    assert "Refusing to use non-internal Docker bridge network" in script
+    assert 'set_env "$GROK_ENV" AVRONE_URL "http://avrone:8710"' in script
+    assert "chmod 600" in script
+    assert "Shared credential synchronized in both service environments (value not displayed)." in script
+    assert 'echo "$BRIDGE_TOKEN"' not in script
+
+
+def test_dockerignore_keeps_runtime_state_and_local_config_out_of_image():
+    lines = (ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines()
+    for pattern in (".env*", "data/", "workspace/", "config/", "models/", "voices/", ".git/"):
+        assert pattern in lines

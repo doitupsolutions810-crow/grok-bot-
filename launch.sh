@@ -3,7 +3,7 @@
 # Docker first-boot verification uses the same bounded, crash-aware boot gate
 # as verify.sh. Missing AVRONE remains an explicit degraded mode, never a false claim.
 set -eu
-AVRONE_DIR="${AVRONE_DIR:-../Avrone}"
+AVRONE_DIR="${AVRONE_DIR:-../avrone-daemon}"
 VERIFY_BOOT_TIMEOUT_SECONDS="${VERIFY_BOOT_TIMEOUT_SECONDS:-3600}"
 VERIFY_AVRONE_TIMEOUT_SECONDS="${VERIFY_AVRONE_TIMEOUT_SECONDS:-300}"
 LAUNCH_REQUIRE_AVRONE="${LAUNCH_REQUIRE_AVRONE:-false}"
@@ -29,50 +29,48 @@ elif [ -d "$AVRONE_DIR" ]; then
   echo "NOTE: host Ollama CLI is unavailable; ensure AVRONE is configured for a reachable model endpoint."
 fi
 
-say "1. AVRONE (offline suite, doctor, launch)"
+say "1. AVRONE Daemon (canonical container runtime)"
 if [ -d "$AVRONE_DIR" ]; then
-  if command -v python3 >/dev/null 2>&1; then
-    (cd "$AVRONE_DIR" && { [ -x .venv/bin/python ] || python3 -m venv .venv; } \
-      && .venv/bin/python -m pip install -q -e ".[dev]" \
-      && .venv/bin/python -m pytest -q)
-    [ -f "$AVRONE_DIR/.env" ] || cp "$AVRONE_DIR/deploy/full.env" "$AVRONE_DIR/.env"
-    (cd "$AVRONE_DIR" && .venv/bin/avrone-cli doctor)
-    (cd "$AVRONE_DIR" && nohup .venv/bin/avrone > /tmp/avrone.log 2>&1 &)
-    echo "AVRONE process launched; waiting up to $VERIFY_AVRONE_TIMEOUT_SECONDS seconds for /api/status."
-    _i=0
-    while [ "$_i" -lt "$VERIFY_AVRONE_TIMEOUT_SECONDS" ]; do
-      if curl --connect-timeout 2 --max-time 4 -fsS http://127.0.0.1:8710/api/status -o /tmp/avrone-status.json 2>/dev/null; then
-        AVRONE_HEALTHY=1
-        echo "AVRONE API ready on http://127.0.0.1:8710"
-        break
-      fi
-      _i=$((_i + 5))
-      sleep 5
-    done
-    if [ "$AVRONE_HEALTHY" -ne 1 ]; then
-      echo "AVRONE did not become healthy; last service log:"
-      tail -n 120 /tmp/avrone.log 2>/dev/null || true
-      if [ "$LAUNCH_REQUIRE_AVRONE" = "true" ] || [ "$LAUNCH_REQUIRE_AVRONE" = "1" ]; then
-        echo "Combined-system launch blocked by AVRONE health gate."
-        exit 1
-      fi
-      echo "WARNING: continuing in Grok Bot-only mode; do not claim the bridge is live."
+  # Creates/validates the internal cross-Compose network, synchronizes a
+  # dedicated chat-only credential, and leaves the host API bound to loopback.
+  bash scripts/setup-avrone-bridge.sh "$AVRONE_DIR"
+  (
+    cd "$AVRONE_DIR"
+    docker compose config --quiet
+    docker compose up -d --build
+  )
+  echo "Avrone Daemon container launched; waiting up to $VERIFY_AVRONE_TIMEOUT_SECONDS seconds for /api/status."
+  _i=0
+  while [ "$_i" -lt "$VERIFY_AVRONE_TIMEOUT_SECONDS" ]; do
+    if curl --connect-timeout 2 --max-time 4 -fsS http://127.0.0.1:8710/api/status -o /tmp/avrone-status.json 2>/dev/null; then
+      AVRONE_HEALTHY=1
+      echo "Avrone Daemon ready on host loopback; Grok connects over the internal Docker network."
+      break
     fi
-  elif [ "$LAUNCH_REQUIRE_AVRONE" = "true" ] || [ "$LAUNCH_REQUIRE_AVRONE" = "1" ]; then
-    echo "python3 is required for the requested AVRONE integration."
-    exit 1
-  else
-    echo "NOTE: python3 not found — AVRONE skipped; continuing in Grok Bot-only mode."
+    _i=$((_i + 5))
+    sleep 5
+  done
+  if [ "$AVRONE_HEALTHY" -ne 1 ]; then
+    echo "Avrone Daemon did not become healthy; container logs:"
+    (cd "$AVRONE_DIR" && docker compose logs --tail 120 avrone) 2>/dev/null || true
+    if [ "$LAUNCH_REQUIRE_AVRONE" = "true" ] || [ "$LAUNCH_REQUIRE_AVRONE" = "1" ]; then
+      echo "Combined-system launch blocked by Avrone health gate."
+      exit 1
+    fi
+    echo "WARNING: continuing in Grok Bot-only mode; bridge calls are not verified."
   fi
 elif [ "$LAUNCH_REQUIRE_AVRONE" = "true" ] || [ "$LAUNCH_REQUIRE_AVRONE" = "1" ]; then
   echo "AVRONE_DIR=$AVRONE_DIR was not found and LAUNCH_REQUIRE_AVRONE is enabled."
   exit 1
 else
-  echo "NOTE: AVRONE_DIR=$AVRONE_DIR not found — continuing in Grok Bot-only mode."
+  echo "NOTE: canonical avrone-daemon checkout not found — continuing in Grok Bot-only mode."
+  sed -i 's/^AVRONE_URL=.*/AVRONE_URL=/' .env
+  sed -i 's/^AVRONE_BRIDGE_TOKEN=.*/AVRONE_BRIDGE_TOKEN=/' .env
 fi
 
 say "2. Grok Bot (full profile; strict live self-tests gate readiness)"
 [ -f .env ] || cp .env.full .env
+bash scripts/prepare-volumes.sh
 docker compose --profile full up -d --build
 ./scripts/wait-boot.sh "$VERIFY_BOOT_TIMEOUT_SECONDS"
 

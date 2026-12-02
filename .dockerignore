@@ -1,7 +1,9 @@
-node_modules
-.env
-data
-models
-voices
-.git
+node_modules/
+.env*
+data/
+workspace/
+config/
+models/
+voices/
+.git/
 tests/status.json

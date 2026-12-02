@@ -76,7 +76,7 @@ test("dispatch exposes only allowlist-scoped read tools and returns bounded cand
 test("dispatch rejects a redirect target outside the task allowlist", async () => {
   const tools = [
     tool("web.search", async () => ({ results: [{ title: "Allowed", url: "https://example.org/page" }] })),
-    tool("web.scrape", async ({ url }) => ({ status: 200, url: "https://outside.test/redirected", text: "not allowed" }))
+    tool("web.scrape", async ({ url }) => ({ status: 200, url: "https://attacker-domain.net/redirected", text: "not allowed" }))
   ];
   const service = createAvroneResearchDispatch({
     tools,
@@ -122,12 +122,12 @@ test("netguard checks every redirect against the task's domain allowlist", async
     calls += 1;
     return {
       status: 302,
-      headers: { get: name => name.toLowerCase() === "location" ? "https://outside.test/redirected" : null }
+      headers: { get: name => name.toLowerCase() === "location" ? "https://attacker-domain.net/redirected" : null }
     };
   };
   try {
     await assert.rejects(
-      () => guardedFetch("https://example.org/source", { allowHost: host => host === "example.org" }),
+      () => guardedFetch("https://allowed-domain.org/source", { allowHost: host => host === "allowed-domain.org" }),
       /outside this task's domain allowlist/
     );
     assert.equal(calls, 1);

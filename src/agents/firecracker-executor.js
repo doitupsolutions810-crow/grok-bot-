@@ -223,11 +223,11 @@ export async function inspectFirecrackerHost(env = process.env) {
 
 export function buildJailerArgs({
   id, firecrackerBin, jailRootBase, uid, gid, apiSocket = "/run/firecracker.socket",
-  parentCgroup = "avrone-i2", memoryMiB = 1536, pids = 128, vcpus = 1
+  parentCgroup = "avrone-i2", memoryMiB = 1536, memoryOverheadMiB = 512, pids = 128, vcpus = 1
 }) {
   if (!/^[a-f0-9-]{36}$/i.test(id)) throw new TypeError("VM id must be a UUID");
   if (![uid, gid, memoryMiB, pids, vcpus].every(Number.isInteger)) throw new TypeError("jailer resource values must be integers");
-  if (uid < 100_000 || gid < 100_000 || memoryMiB < 256 || memoryMiB > 4096 || pids < 32 || pids > 512 || vcpus !== 1)
+  if (uid < 100_000 || gid < 100_000 || memoryMiB < 256 || memoryMiB > 4096 || memoryOverheadMiB < 256 || memoryOverheadMiB > 1024 || pids < 32 || pids > 512 || vcpus !== 1)
     throw new RangeError("VM identity or resource limit is outside the approved profile");
   if (typeof jailRootBase !== "string" || !path.isAbsolute(jailRootBase) || jailRootBase.includes("..")) throw new TypeError("jailer base must be absolute and traversal-free");
   if (typeof parentCgroup !== "string" || !/^[A-Za-z0-9_.-]{1,64}$/.test(parentCgroup)) throw new TypeError("parent cgroup must be a safe single path component");
@@ -242,7 +242,7 @@ export function buildJailerArgs({
     "--chroot-base-dir", jailRootBase,
     "--cgroup-version", "2",
     "--parent-cgroup", parentCgroup,
-    "--cgroup", "memory.max=" + memoryMiB * 1024 * 1024,
+    "--cgroup", "memory.max=" + (memoryMiB + memoryOverheadMiB) * 1024 * 1024,
     "--cgroup", "pids.max=" + pids,
     "--cgroup", "cpu.max=" + cpuQuota + " " + cpuPeriod,
     "--resource-limit", "no-file=1024",
@@ -578,7 +578,7 @@ export function createFirecrackerDriver({
           id, firecrackerBin: hostStatus.assets.firecracker.path, jailRootBase,
           uid: identity.uid, gid: identity.gid, apiSocket: apiPath,
           parentCgroup: hostStatus.parent_cgroup,
-          memoryMiB: identity.memoryMiB, pids: identity.pids, vcpus: 1
+          memoryMiB: identity.memoryMiB, memoryOverheadMiB: identity.memoryOverheadMiB, pids: identity.pids, vcpus: 1
         });
         child = spawnImpl(hostStatus.assets.jailer.path, jailerArgs, {
           cwd: jailRootBase,
@@ -589,7 +589,7 @@ export function createFirecrackerDriver({
         child.stderr?.on("data", chunk => { if (stderr.length < 8192) stderr += chunk.toString(); });
         await waitForPath(apiSocket, child);
         stopBroker = await broker.listen(vsockPath + "_" + GUEST_BROKER_PORT, identity, signal);
-        for (const operation of buildFirecrackerConfig({ vsockPath: vsockPathInJail })) {
+        for (const operation of buildFirecrackerConfig({ vsockPath: vsockPathInJail, memoryMiB: identity.memoryMiB, vcpus: 1 })) {
           await httpApi(apiSocket, operation.method, operation.path, operation.body);
         }
         if (signal?.aborted) throw signal.reason || new Error("microVM execution canceled");
@@ -689,6 +689,7 @@ export function createFirecrackerExecutor({
     const identity = {
       uid: lease.uid, gid: lease.gid,
       memoryMiB: Math.max(512, Math.min(4096, Number(env.AVRONE_I2_FIRECRACKER_MEMORY_MIB) || 1536)),
+      memoryOverheadMiB: Math.max(256, Math.min(1024, Number(env.AVRONE_I2_FIRECRACKER_MEMORY_OVERHEAD_MIB) || 512)),
       pids: Math.max(32, Math.min(512, Number(env.AVRONE_I2_FIRECRACKER_PIDS) || 128))
     };
     try {

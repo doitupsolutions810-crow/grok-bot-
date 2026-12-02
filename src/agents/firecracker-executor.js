@@ -463,6 +463,55 @@ function readSocketLine(socket, maximum = MAX_RESPONSE_BYTES, timeoutMs = 35_000
   });
 }
 
+export async function connectFirecrackerGuestChannel({
+  socketPath, netImpl = net, signal, port = GUEST_VSOCK_PORT,
+  startupTimeoutMs = 12_000, attemptTimeoutMs = 1000, retryDelayMs = 200
+} = {}) {
+  if (!socketPath || !path.isAbsolute(socketPath))
+    throw new TypeError("Firecracker vsock path must be absolute");
+  const deadline = Date.now() + Math.max(1000, startupTimeoutMs);
+  let lastError = null;
+  while (Date.now() < deadline) {
+    if (signal?.aborted) throw signal.reason || new Error("Firecracker guest connection canceled");
+    const socket = netImpl.createConnection({ path: socketPath });
+    const onAbort = () => socket.destroy(signal.reason || new Error("Firecracker guest connection canceled"));
+    signal?.addEventListener("abort", onAbort, { once: true });
+    try {
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          socket.destroy();
+          reject(new Error("Firecracker vsock connect attempt timed out"));
+        }, attemptTimeoutMs);
+        const cleanup = () => {
+          clearTimeout(timer);
+          socket.off("connect", onConnect);
+          socket.off("error", onError);
+        };
+        const onConnect = () => { cleanup(); resolve(); };
+        const onError = error => { cleanup(); reject(error); };
+        socket.once("connect", onConnect);
+        socket.once("error", onError);
+      });
+      socket.write("CONNECT " + port + "\n");
+      const ack = await readSocketLine(socket, 256, attemptTimeoutMs);
+      if (!/^OK \d+$/.test(ack))
+        throw new Error("Firecracker did not acknowledge guest port " + port);
+      return socket;
+    } catch (error) {
+      socket.destroy();
+      if (signal?.aborted) throw signal.reason || error;
+      lastError = error;
+    } finally {
+      signal?.removeEventListener("abort", onAbort);
+    }
+    const waitMs = Math.min(retryDelayMs, Math.max(0, deadline - Date.now()));
+    if (waitMs > 0) await new Promise(resolve => setTimeout(resolve, waitMs));
+  }
+  throw new Error("Firecracker guest service did not become ready on vsock port " + port +
+    " within " + startupTimeoutMs + " ms" +
+    (lastError ? ": " + String(lastError.message || lastError) : ""));
+}
+
 async function waitForPath(socketPath, child, timeoutMs = 12_000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
@@ -544,17 +593,15 @@ export function createFirecrackerDriver({
           await httpApi(apiSocket, operation.method, operation.path, operation.body);
         }
         if (signal?.aborted) throw signal.reason || new Error("microVM execution canceled");
-        guestSocket = netImpl.createConnection({ path: vsockPath });
-        if (signal?.aborted) throw signal.reason || new Error("microVM execution canceled");
-        await new Promise((resolve, reject) => {
-          guestSocket.once("connect", resolve);
-          guestSocket.once("error", reject);
+        guestSocket = await connectFirecrackerGuestChannel({
+          socketPath: vsockPath,
+          netImpl,
+          signal,
+          port: GUEST_VSOCK_PORT,
+          startupTimeoutMs: 12_000,
+          attemptTimeoutMs: 1000,
+          retryDelayMs: 200
         });
-        guestSocket.write("CONNECT " + GUEST_VSOCK_PORT + "\n");
-        const abortSocket = () => guestSocket.destroy(signal.reason || new Error("microVM task canceled"));
-        signal?.addEventListener("abort", abortSocket, { once: true });
-        const ack = await readSocketLine(guestSocket, 256, 5000).finally(() => signal?.removeEventListener("abort", abortSocket));
-        if (!/^OK \d+$/.test(ack)) throw new Error("Firecracker guest did not accept the runner channel");
         guestSocket.write(JSON.stringify(request) + "\n");
         const abortResponse = () => guestSocket.destroy(signal.reason || new Error("microVM task canceled"));
         signal?.addEventListener("abort", abortResponse, { once: true });

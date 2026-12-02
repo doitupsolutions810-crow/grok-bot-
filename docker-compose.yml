@@ -67,6 +67,7 @@ services:
       WHISPER_URL: ${WHISPER_URL:-}
       PIPER_CMD: ${PIPER_CMD:-}
       AVRONE_URL: ${AVRONE_URL:-}
+      AVRONE_BRIDGE_TOKEN: ${AVRONE_BRIDGE_TOKEN:-}
     volumes:
       - ./config:/app/config
       - ./data:/app/data

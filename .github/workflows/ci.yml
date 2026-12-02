@@ -44,6 +44,11 @@ jobs:
         run: |
           docker compose config --quiet
           docker compose --profile full config --quiet
+      - name: Build the hardened image and verify non-root execution
+        run: |
+          docker build --pull -t grok-bot:pr-edge .
+          test "$(docker image inspect grok-bot:pr-edge --format '{{.Config.User}}')" = "node"
+          docker run --rm --entrypoint node grok-bot:pr-edge -e 'const fs = require("fs"); if (typeof process.getuid === "function" && process.getuid() === 0) process.exit(1); fs.accessSync("/tmp", fs.constants.W_OK);'
 
   live:
     needs: [python-edge, node-edge]

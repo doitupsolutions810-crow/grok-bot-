@@ -10,15 +10,15 @@ PARENT="${1:-avrone-i2}"
 UID_BASE="${2:-100000}"
 GID_BASE="${3:-100000}"
 POOL_SIZE=4096
-UID_LAST=$((UID_BASE + POOL_SIZE - 1))
-GID_LAST=$((GID_BASE + POOL_SIZE - 1))
 CGROUP_ROOT=/sys/fs/cgroup
-PARENT_PATH="$CGROUP_ROOT/$PARENT"
 
 [[ $EUID -eq 0 ]] || { echo "Run this host preparation step as root." >&2; exit 1; }
 [[ "$(uname -s)" == "Linux" ]] || { echo "Firecracker requires Linux." >&2; exit 1; }
 [[ "$PARENT" =~ ^[A-Za-z0-9_.-]{1,64}$ ]] || { echo "Parent cgroup must be one safe path component." >&2; exit 1; }
 [[ "$UID_BASE" =~ ^[0-9]+$ && "$GID_BASE" =~ ^[0-9]+$ ]] || { echo "UID/GID bases must be integers." >&2; exit 1; }
+UID_LAST=$((UID_BASE + POOL_SIZE - 1))
+GID_LAST=$((GID_BASE + POOL_SIZE - 1))
+PARENT_PATH="$CGROUP_ROOT/$PARENT"
 (( UID_BASE >= 100000 && GID_BASE >= 100000 && UID_LAST <= 2000000000 && GID_LAST <= 2000000000 )) || {
   echo "Reserve 4096 subordinate IDs from bases >=100000 and <=2000000000." >&2
   exit 1
@@ -40,6 +40,23 @@ for pair in "passwd:$UID_BASE:$UID_LAST" "group:$GID_BASE:$GID_LAST"; do
   IFS=: read -r kind low high <<<"$pair"
   if getent "$kind" | awk -F: -v low="$low" -v high="$high" '$3 >= low && $3 <= high { found=1 } END { exit !found }'; then
     echo "Reserved $kind ID range $low-$high contains an existing account." >&2
+    exit 1
+  fi
+done
+
+for pair in "/etc/subuid:$UID_BASE:$UID_LAST" "/etc/subgid:$GID_BASE:$GID_LAST"; do
+  IFS=: read -r database low high <<<"$pair"
+  if [[ -r "$database" ]] && awk -F: -v low="$low" -v high="$high" \
+      '($2 + 0 <= high && $2 + $3 - 1 >= low) { overlap=1 } END { exit !overlap }' "$database"; then
+    echo "Reserved ID range $low-$high overlaps an allocation in $database." >&2
+    exit 1
+  fi
+done
+
+for pair in "uid:$UID_BASE:$UID_LAST" "gid:$GID_BASE:$GID_LAST"; do
+  IFS=: read -r kind low high <<<"$pair"
+  if ps -e -o "$kind=" | awk -v low="$low" -v high="$high" '$1 >= low && $1 <= high { found=1 } END { exit !found }'; then
+    echo "Reserved $kind ID range $low-$high is already in use by a running process." >&2
     exit 1
   fi
 done

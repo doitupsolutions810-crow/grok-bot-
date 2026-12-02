@@ -12,7 +12,7 @@ servers, and runs live self-tests (`BOOT_STRICT`) before serving traffic.
 ## Quick start (any Docker host)
 
 ```bash
-cp .env.example .env
+bash scripts/prepare-volumes.sh
 docker compose up -d --build
 # watch the live boot: images pulled, models pulled, MCP handshake, self-tests
 docker compose logs -f grok-bot
@@ -31,6 +31,13 @@ docker compose --profile full up -d --build
 ```
 
 Open `http://localhost:3000` — the web console (Chat · Team · Runs · Ledger · Approvals).
+
+The Grok Bot service runs as an unprivileged UID/GID. The preparation script creates
+the persistent bind-mount directories and writes `PUID`/`PGID` into `.env` for
+the account running the script. When invoking Compose directly on a different host,
+set those values to the owner of `data/` and `config/`. The API binds to
+`127.0.0.1:3000` by default; set `PUBLISH_ADDR=0.0.0.0` only when remote access
+is intentional and the host firewall and API authentication are configured.
 
 To verify the stack without GitHub Actions, run `./verify.sh`. It waits up to 60 minutes by default for a true ready state, detects early crashes/restart loops, runs the real live suite, and writes the verdict to `data/VERIFY.md`. Use `VERIFY_BOOT_TIMEOUT_SECONDS=7200 ./verify.sh` on slower hosts. A skipped AVRONE check is reported as **partial**, not system-green.
 

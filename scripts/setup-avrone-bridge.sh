@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "\${BASH_SOURCE[0]}")/.." && pwd)"
-AVRONE_DIR="\${1:-\${AVRONE_DIR:-../avrone-daemon}}"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+AVRONE_DIR="${1:-${AVRONE_DIR:-../avrone-daemon}}"
 AVRONE_DIR="$(cd "$AVRONE_DIR" 2>/dev/null && pwd)" || {
   echo "Canonical avrone-daemon checkout not found; set AVRONE_DIR to its checkout path." >&2
   exit 1
@@ -32,7 +32,7 @@ read_env() {
 }
 
 usable_token() {
-  [ "\${#1}" -ge 32 ] && [[ "$1" != TODO* ]] && [[ "$1" != CHANGE_ME* ]]
+  [ "${#1}" -ge 32 ] && [[ "$1" != TODO* ]] && [[ "$1" != CHANGE_ME* ]]
 }
 
 set_env() {
@@ -78,8 +78,8 @@ if [[ "$ADMIN_TOKEN" == TODO* || "$ADMIN_TOKEN" == CHANGE_ME* ]]; then
 fi
 
 NETWORK="$(read_env "$GROK_ENV" AVRONE_BRIDGE_NETWORK)"
-NETWORK="\${NETWORK:-$(read_env "$AVRONE_ENV" AVRONE_BRIDGE_NETWORK)}"
-NETWORK="\${NETWORK:-$NETWORK_DEFAULT}"
+NETWORK="${NETWORK:-$(read_env "$AVRONE_ENV" AVRONE_BRIDGE_NETWORK)}"
+NETWORK="${NETWORK:-$NETWORK_DEFAULT}"
 
 set_env "$GROK_ENV" AVRONE_URL "http://avrone:8710"
 set_env "$GROK_ENV" AVRONE_BRIDGE_TOKEN "$BRIDGE_TOKEN"

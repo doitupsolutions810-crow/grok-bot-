@@ -1,7 +1,7 @@
 const HOST_MODE = "host-process-restricted";
 const FIRECRACKER_MODE = "firecracker";
 
-export function getResearchExecutionStatus(env = process.env, firecrackerStatus = null) {
+export function getResearchExecutionStatus(env = process.env, microVMStatus = null) {
   const requested = String(env.AVRONE_I2_EXECUTION_MODE || HOST_MODE).toLowerCase();
   if (requested === HOST_MODE) {
     return {
@@ -14,18 +14,18 @@ export function getResearchExecutionStatus(env = process.env, firecrackerStatus 
       reason: "Research runs in the Grok-Bot service process with a fixed read-only toolset; this is not a per-task microVM."
     };
   }
-  if (requested === FIRECRACKER_MODE) {
-    const ready = firecrackerStatus?.ready === true;
+  if (requested === FIRECRACKER_MODE && microVMStatus?.ready === true &&
+      microVMStatus?.microvm_executor_integrated === true && microVMStatus?.version &&
+      microVMStatus?.assets?.kernel?.sha256 && microVMStatus?.assets?.rootfs?.sha256) {
     return {
       requested_mode: requested,
-      active_mode: ready ? FIRECRACKER_MODE : null,
-      ready,
-      isolation_boundary: ready ? "firecracker-jailer-kvm-vsock-no-guest-network" : "disabled",
+      active_mode: FIRECRACKER_MODE,
+      ready: true,
+      isolation_boundary: "firecracker-jailer-kvm-vsock-no-guest-network",
       microvm_executor_integrated: true,
       production_ready: false,
-      reason: ready
-        ? "Firecracker jailer/KVM guest and its pinned image passed host preflight; production readiness still requires deployment and runtime verification."
-        : String(firecrackerStatus?.reason || "Firecracker mode is explicitly requested but its host/image preflight has not passed.")
+      version: microVMStatus.version,
+      reason: "Pinned Firecracker host preflight passed. Production enablement still requires real-host teardown, egress and workload-identity acceptance."
     };
   }
   return {
@@ -35,6 +35,8 @@ export function getResearchExecutionStatus(env = process.env, firecrackerStatus 
     isolation_boundary: "disabled",
     microvm_executor_integrated: false,
     production_ready: false,
-    reason: "Requested execution mode is unavailable. Jobs fail closed until a supported executor is configured and verified."
+    reason: requested === FIRECRACKER_MODE
+      ? (microVMStatus?.reason || "Firecracker host preflight has not passed; research execution remains disabled.")
+      : "Requested execution mode is unavailable. Jobs fail closed and do not fall back to host-process execution."
   };
 }

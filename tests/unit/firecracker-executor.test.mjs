@@ -95,6 +95,8 @@ test("jailer arguments enforce a non-system identity and bounded cgroup/resource
     vcpus: 1
   });
   assert.ok(args.includes("--new-pid-ns"));
+  assert.ok(args.indexOf("--") > args.indexOf("--new-pid-ns"));
+  assert.ok(args.indexOf("--api-sock") > args.indexOf("--"));
   assert.ok(args.includes("--parent-cgroup"));
   assert.ok(args.includes("avrone-i2"));
   assert.ok(args.includes("--cgroup-version"));

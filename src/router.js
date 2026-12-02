@@ -30,6 +30,7 @@ import { visionTool } from "./tools/vision.js";
 import { createAvroneResearchDispatch } from "./agents/avrone-dispatch.js";
 import { createAvroneDispatchQueue, createAvroneDispatchQueueRunner } from "./agents/avrone-dispatch-queue.js";
 import { dataPath } from "./paths.js";
+import { getResearchExecutionStatus } from "./agents/research-isolation.js";
 
 // RAG reads project files by default (RAG_ROOTS); secrets need the explicit opt-in below
 export const RAG_ROOTS = (process.env.RAG_ROOTS || "/workspace,/app/docs").split(",").map(x => x.trim()).filter(Boolean);
@@ -57,7 +58,8 @@ export function makeRouter({ tools, docker }) {
     token: () => process.env.AVRONE_I2_DISPATCH_TOKEN || "",
     concurrency: avroneResearchDispatch.concurrencyLimit
   });
-  avroneResearchQueueRunner.start();
+  const researchExecutionStatus = getResearchExecutionStatus();
+  if (process.env.AVRONE_I2_DISPATCH_TOKEN && researchExecutionStatus.ready) avroneResearchQueueRunner.start();
 
   // Scheduled tasks execute through the live agent runtime
   setTaskRunner(async (agentId, prompt) => runAgent(find(agentId), prompt, tools));
@@ -84,6 +86,7 @@ export function makeRouter({ tools, docker }) {
   // AVRONE-I2 trusted dispatch: a separate token is required even when API_AUTH is off.
   // Only public tasks reach the fixed, read-only Grok Researcher profile.
   r.post("/avrone/research/dispatch", async (req, res) => {
+    if (!researchExecutionStatus.ready) return res.status(503).json({ error: researchExecutionStatus.reason, code: "RESEARCH_EXECUTOR_UNAVAILABLE" });
     const controller = new AbortController();
     req.once("aborted", () => controller.abort(new Error("caller disconnected")));
     res.once("close", () => { if (!res.writableEnded) controller.abort(new Error("caller disconnected")); });
@@ -97,6 +100,8 @@ export function makeRouter({ tools, docker }) {
   // Durable AVRONE-I2 queue. Request payloads are validated before persistence;
   // only the dispatch token and normal /api bearer middleware can enqueue/read/cancel.
   r.post("/avrone/research/jobs", (req, res) => {
+    if (!researchExecutionStatus.ready) return res.status(503).json({ error: researchExecutionStatus.reason, code: "RESEARCH_EXECUTOR_UNAVAILABLE" });
+    if (!process.env.AVRONE_I2_DISPATCH_TOKEN) return res.status(503).json({ error: "dispatch token is not configured", code: "DISPATCH_NOT_CONFIGURED" });
     const dispatchToken = req.get("x-avrone-i2-dispatch-token") || "";
     if (!avroneResearchDispatch.authorize(dispatchToken))
       return res.status(401).json({ error: "unauthorized", code: "DISPATCH_UNAUTHORIZED" });
@@ -134,8 +139,10 @@ export function makeRouter({ tools, docker }) {
       ...avroneResearchQueue.stats(),
       runner: {
         worker_id: avroneResearchQueueRunner.workerId,
+        worker_enabled: Boolean(process.env.AVRONE_I2_DISPATCH_TOKEN && researchExecutionStatus.ready),
         active_local_workers: avroneResearchQueueRunner.activeCount(),
-        concurrency: avroneResearchQueueRunner.concurrency
+        concurrency: avroneResearchQueueRunner.concurrency,
+        execution: researchExecutionStatus
       }
     });
   });

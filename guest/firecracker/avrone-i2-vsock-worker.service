@@ -1,0 +1,32 @@
+[Unit]
+Description=AVRONE-I2 one-task Firecracker vsock research worker
+After=local-fs.target
+Before=multi-user.target
+ConditionPathExists=/usr/local/sbin/avrone-i2-vsock-worker
+
+[Service]
+Type=oneshot
+User=avrone
+Group=avrone
+ExecStart=/usr/bin/python3 /usr/local/sbin/avrone-i2-vsock-worker
+Restart=no
+TimeoutStartSec=45
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX AF_VSOCK
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryMax=1200M
+TasksMax=128
+LimitNOFILE=128
+UMask=0077
+StandardOutput=null
+StandardError=null
+
+[Install]
+WantedBy=multi-user.target

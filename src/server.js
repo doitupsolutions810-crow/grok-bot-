@@ -93,7 +93,8 @@ async function main() {
   const apiToken = resolveToken();
   if (!apiToken) console.warn("[auth] API_AUTH=off: the control API is open to anyone who can reach this port");
   app.use("/api", apiAuth({ token: apiToken, extra: hasSession }));
-  app.use("/api", makeRouter({ tools, docker }));
+  const apiRouter = makeRouter({ tools, docker });
+  app.use("/api", apiRouter);
   // Grok Bot as an MCP server (off unless MCP_TOKEN is set)
   app.all("/mcp", mcpHandler({ getAgent, listAgents, runAgent, tools, knowledge: teamKnowledge }));
   app.get("/api/status", (req, res) => res.json({
@@ -111,7 +112,31 @@ async function main() {
   const resumed = research.init({ runAgent, tools, getAgent });
   if (resumed) console.log(`[boot] resumed ${resumed} research environment(s)`);
 
-  app.listen(PORT, () => console.log(`[boot] Grok Bot fully live on :${PORT}`));
+  const httpServer = app.listen(PORT, () => console.log(`[boot] Grok Bot fully live on :${PORT}`));
+  let shutdownPromise;
+  const shutdown = signal => {
+    if (shutdownPromise) return shutdownPromise;
+    shutdownPromise = (async () => {
+      console.log(`[shutdown] ${signal}: stop accepting traffic and drain AVRONE research workers`);
+      const httpClosed = new Promise(resolve => httpServer.close(() => resolve(true)));
+      const httpDeadline = new Promise(resolve => setTimeout(() => resolve(false), 10_000));
+      let workerDrain = { drained: true, active: 0 };
+      try {
+        workerDrain = await apiRouter.shutdown({ graceMs: 8_000 });
+      } catch (error) {
+        console.error("[shutdown] research worker drain failed:", error?.message || error);
+      }
+      const listenerClosed = await Promise.race([httpClosed, httpDeadline]);
+      if (!workerDrain.drained)
+        console.warn(`[shutdown] ${workerDrain.active} research worker(s) remain leased; their work will recover after lease expiry`);
+      if (!listenerClosed)
+        console.warn("[shutdown] HTTP listener did not drain before the deadline");
+      process.exit(0);
+    })();
+    return shutdownPromise;
+  };
+  process.once("SIGTERM", () => { void shutdown("SIGTERM"); });
+  process.once("SIGINT", () => { void shutdown("SIGINT"); });
 }
 
 main().catch(err => { console.error("[boot] fatal:", err); process.exit(1); });

@@ -31,7 +31,7 @@ function publicJob(row) {
 export function createAvroneDispatchQueue({
   filename,
   maxOutstanding = Number(process.env.AVRONE_I2_DISPATCH_MAX_OUTSTANDING || 100),
-  retentionMs = 7 * 24 * 60 * 60 * 1000,
+  retentionMs = Math.max(1, Math.min(30, Number(process.env.AVRONE_I2_JOB_RETENTION_DAYS || 7))) * 24 * 60 * 60 * 1000,
   now = () => Date.now()
 } = {}) {
   if (!filename) throw new TypeError("a durable SQLite queue filename is required");
@@ -55,6 +55,7 @@ export function createAvroneDispatchQueue({
       lease_owner TEXT,
       lease_until_ms INTEGER,
       cancel_requested INTEGER NOT NULL DEFAULT 0,
+      available_at_ms INTEGER NOT NULL DEFAULT 0,
       result_json TEXT,
       error_json TEXT
     );
@@ -63,6 +64,10 @@ export function createAvroneDispatchQueue({
     CREATE INDEX IF NOT EXISTS avrone_i2_jobs_retention_idx
       ON avrone_i2_jobs(status, updated_at_ms);
   `);
+
+  const columns = db.pragma("table_info(avrone_i2_jobs)");
+  if (!columns.some(column => column.name === "available_at_ms"))
+    db.exec("ALTER TABLE avrone_i2_jobs ADD COLUMN available_at_ms INTEGER NOT NULL DEFAULT 0");
 
   const select = db.prepare("SELECT * FROM avrone_i2_jobs WHERE task_id = ?");
   const clean = db.prepare(
@@ -91,9 +96,9 @@ export function createAvroneDispatchQueue({
   const claimTx = db.transaction((workerId, at, atMs, leaseMs) => {
     const row = db.prepare(`
       SELECT task_id FROM avrone_i2_jobs
-      WHERE status = 'queued' AND cancel_requested = 0
+      WHERE status = 'queued' AND cancel_requested = 0 AND available_at_ms <= ?
       ORDER BY created_at_ms ASC, task_id ASC LIMIT 1
-    `).get();
+    `).get(atMs);
     if (!row) return null;
     db.prepare(`
       UPDATE avrone_i2_jobs
@@ -114,7 +119,7 @@ export function createAvroneDispatchQueue({
     if (Buffer.byteLength(requestJson) > MAX_JSON_BYTES) return { status: 413, error: "dispatch request exceeds queue storage limit" };
     const atMs = now();
     const digest = createHash("sha256").update(requestJson).digest("hex");
-    const out = enqueueTx(request, requestJson, digest, iso(atMs), atMs);
+    const out = enqueueTx.immediate(request, requestJson, digest, iso(atMs), atMs);
     if (out.conflict) return { status: 409, error: "task_id already exists with a different request", job: out.job };
     if (out.busy) return { status: 429, error: "durable research queue is full" };
     return { status: 202, created: Boolean(out.created), job: out.job };
@@ -122,7 +127,7 @@ export function createAvroneDispatchQueue({
 
   function claim(workerId, leaseMs = 45_000) {
     const atMs = now();
-    return claimTx(workerId, iso(atMs), atMs, Math.max(5_000, leaseMs));
+    return claimTx.immediate(workerId, iso(atMs), atMs, Math.max(5_000, leaseMs));
   }
 
   function heartbeat(taskId, workerId, leaseMs = 45_000) {
@@ -168,6 +173,20 @@ export function createAvroneDispatchQueue({
         lease_owner = NULL, lease_until_ms = NULL
       WHERE task_id = ? AND status = 'running' AND lease_owner = ?
     `).run(errorJson, iso(atMs), iso(atMs), atMs, taskId, workerId).changes === 1;
+  }
+
+  function retry(taskId, workerId, delayMs = 1000, maxAttempts = 5) {
+    const row = select.get(taskId);
+    if (!row || row.status !== "running" || row.lease_owner !== workerId) return false;
+    if (row.attempts >= maxAttempts) {
+      return fail(taskId, workerId, { code: "DISPATCH_BUSY_RETRIES_EXHAUSTED", message: "dispatch remained busy after bounded retries" });
+    }
+    const atMs = now();
+    return db.prepare(`
+      UPDATE avrone_i2_jobs SET status = 'queued', available_at_ms = ?,
+        updated_at = ?, updated_at_ms = ?, lease_owner = NULL, lease_until_ms = NULL
+      WHERE task_id = ? AND status = 'running' AND lease_owner = ?
+    `).run(atMs + Math.max(250, Math.min(10_000, delayMs)), iso(atMs), atMs, taskId, workerId).changes === 1;
   }
 
   function requestCancel(taskId) {
@@ -232,7 +251,7 @@ export function createAvroneDispatchQueue({
   }
 
   return {
-    enqueue, claim, heartbeat, complete, fail, requestCancel, canceled,
+    enqueue, claim, heartbeat, complete, fail, retry, requestCancel, canceled,
     recoverExpired, get, stats, close: () => db.close()
   };
 }
@@ -261,6 +280,7 @@ export function createAvroneDispatchQueueRunner({
       const result = await dispatch.execute(job.request, presentedToken, { signal: controller.signal });
       if (result.status === 200) queue.complete(job.task_id, workerId, result.body);
       else if (result.status === 499 || controller.signal.aborted) queue.canceled(job.task_id, workerId);
+      else if (result.status === 429 || result.body?.code === "DISPATCH_BUSY") queue.retry(job.task_id, workerId, 1000);
       else queue.fail(job.task_id, workerId, { code: result.body?.code || "DISPATCH_FAILED", message: result.body?.error || "dispatch failed with HTTP " + result.status });
     } catch (error) {
       if (controller.signal.aborted || error?.name === "AbortError") queue.canceled(job.task_id, workerId);
@@ -276,6 +296,7 @@ export function createAvroneDispatchQueueRunner({
     if (pumping || closed) return;
     pumping = true;
     try {
+      queue.recoverExpired();
       while (!closed && running.size < limit) {
         const job = queue.claim(workerId, leaseMs);
         if (!job) break;

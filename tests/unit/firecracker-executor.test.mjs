@@ -219,3 +219,29 @@ test("Firecracker guest broker restricts search and scrape to task domains and c
     ["scrape", "https://docs.example.org/source"]
   ]);
 });
+test("Firecracker identity lease is released when guest startup or execution fails", async () => {
+  let released = 0;
+  const uid = typeof process.getuid === "function" ? process.getuid() : 1000;
+  const gid = typeof process.getgid === "function" ? process.getgid() : 1000;
+  const executor = createFirecrackerExecutor({
+    env: { AVRONE_I2_EXECUTION_MODE: "firecracker" },
+    tools: [
+      { name: "web.search", parameters: { type: "object", properties: {} }, run: async () => ({ results: [] }) },
+      { name: "web.scrape", parameters: { type: "object", properties: {} }, run: async () => ({ error: "not used" }) }
+    ],
+    inspect: async () => ({ ready: true, uid, gid }),
+    identityAllocator: (uidBase, gidBase) => ({
+      uid: uidBase,
+      gid: gidBase,
+      release() { released += 1; }
+    }),
+    driver: {
+      async run() {
+        throw Object.assign(new Error("simulated guest failure"), { code: "FIRECRACKER_GUEST_FAILED" });
+      }
+    }
+  });
+
+  await assert.rejects(() => executor.execute(task()), /simulated guest failure/);
+  assert.equal(released, 1);
+});

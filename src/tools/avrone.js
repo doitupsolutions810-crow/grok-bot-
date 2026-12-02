@@ -27,11 +27,18 @@ export const avroneTool = {
       return { error: "AVRONE_URL not set — point it at the AVRONE server " +
         "(e.g. http://host.docker.internal:8710) to enable the system bridge" };
     }
+    if (AVRONE_BRIDGE_TOKEN.length < 16) {
+      return { error: "AVRONE_BRIDGE_TOKEN must be configured (at least 16 characters); " +
+        "Avrone accepts this credential only on /api/chat" };
+    }
     const mode = args.mode === "deep" ? "deep" : "squad";
     try {
       const res = await fetch(`${AVRONE_URL}/api/chat`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "X-Avrone-Bridge-Token": AVRONE_BRIDGE_TOKEN
+        },
         body: JSON.stringify({ message: prompt.slice(0, 50_000), mode }),
         signal: AbortSignal.timeout(Number(process.env.AVRONE_TIMEOUT_MS) || 15 * 60_000)
       });

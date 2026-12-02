@@ -178,3 +178,40 @@ test("queue runner authorizes cancellation and aborts in-flight work", async t =
   assert.equal(aborted, true);
   assert.equal(queue.get("research-task-queue-001").status, "canceled");
 });
+
+test("graceful worker shutdown requeues an active job instead of canceling it", async t => {
+  const { queue } = fixture(t);
+  const dispatch = {
+    concurrencyLimit: 1,
+    authorize: token => token === "secret",
+    async execute(_body, _token, { signal }) {
+      return new Promise(resolve => {
+        signal.addEventListener("abort", () => resolve({
+          status: 499,
+          body: { code: "DISPATCH_INTERRUPTED" }
+        }), { once: true });
+      });
+    }
+  };
+  const runner = createAvroneDispatchQueueRunner({
+    queue, dispatch, token: "secret", concurrency: 1, pollIntervalMs: 10
+  });
+  t.after(() => runner.close());
+  queue.enqueue(request());
+  runner.start();
+  for (let i = 0; i < 100 && queue.get("research-task-queue-001").status !== "running"; i++)
+    await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(queue.get("research-task-queue-001").status, "running");
+
+  runner.close();
+  for (let i = 0; i < 100 && queue.get("research-task-queue-001").status === "running"; i++)
+    await new Promise(resolve => setTimeout(resolve, 10));
+
+  const recovered = queue.get("research-task-queue-001");
+  assert.equal(recovered.status, "queued");
+  assert.equal(recovered.cancel_requested, false);
+  assert.equal(recovered.completed_at, null);
+  const secondClaim = queue.claim("replacement-worker");
+  assert.equal(secondClaim.task_id, "research-task-queue-001");
+  assert.equal(secondClaim.attempts, 2);
+});

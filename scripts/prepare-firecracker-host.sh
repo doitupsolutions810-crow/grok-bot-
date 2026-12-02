@@ -27,6 +27,10 @@ PARENT_PATH="$CGROUP_ROOT/$PARENT"
   echo "/dev/kvm must be an accessible character device." >&2
   exit 1
 }
+[[ -c /dev/vhost-vsock && -r /dev/vhost-vsock && -w /dev/vhost-vsock ]] || {
+  echo "/dev/vhost-vsock is required (load the host vhost_vsock module / CONFIG_VHOST_VSOCK)." >&2
+  exit 1
+}
 [[ -f "$CGROUP_ROOT/cgroup.controllers" && -f "$CGROUP_ROOT/cgroup.subtree_control" ]] || {
   echo "A unified cgroup-v2 hierarchy is required." >&2
   exit 1

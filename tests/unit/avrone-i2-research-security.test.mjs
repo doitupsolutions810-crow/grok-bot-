@@ -66,6 +66,6 @@ test('default Researcher teammate is shell-free and network-isolated', () => {
 });
 
 test('AVRONE dispatch secret is explicitly injected and never has a committed default', () => {
-  assert.match(compose, /AVRONE_I2_DISPATCH_TOKEN:\\s+\\$\\{AVRONE_I2_DISPATCH_TOKEN:-\\}/);
-  assert.match(envExample, /^AVRONE_I2_DISPATCH_TOKEN=\\s*# dedicated/m);
+  assert.match(compose, /AVRONE_I2_DISPATCH_TOKEN:\s+\$\{AVRONE_I2_DISPATCH_TOKEN:-\}/);
+  assert.match(envExample, /^AVRONE_I2_DISPATCH_TOKEN=\s*# dedicated/m);
 });

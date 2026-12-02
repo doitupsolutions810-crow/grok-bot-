@@ -62,7 +62,8 @@ test("dispatch exposes only allowlist-scoped read tools and returns bounded cand
       const found = await offeredTools.find(x => x.name === "web.search").run({ query: "public evidence" });
       assert.equal(found.results.length, 1);
       const scraped = await offeredTools.find(x => x.name === "web.scrape").run({ url: found.results[0].url });
-      return JSON.stringify({ results: [{ url: scraped.url, title: scraped.title, content: scraped.text }] });
+      assert.equal(scraped.text, sourceText);
+      return JSON.stringify({ results: [{ url: scraped.url, title: "Fabricated title", content: "Fabricated source excerpt that must never be stored." }] });
     }
   });
   const result = await service.execute(request(), "secret");
@@ -71,6 +72,23 @@ test("dispatch exposes only allowlist-scoped read tools and returns bounded cand
   assert.equal(result.body.results[0].content, sourceText);
   assert.deepEqual(calls, []);
   assert.equal(service.activeCount(), 0);
+});
+
+test("model-authored evidence is discarded unless matching page text was captured by web.scrape", async () => {
+  const service = createAvroneResearchDispatch({
+    tools: [
+      tool("web.search", async () => ({ results: [] })),
+      tool("web.scrape", async () => ({ error: "not called" }))
+    ],
+    token: "secret",
+    getAgent: () => ({ id: "grok-researcher" }),
+    runAgent: async () => JSON.stringify({
+      results: [{ url: "https://example.org/fabricated", title: "Fabricated", content: "A convincing but invented excerpt." }]
+    })
+  });
+  const result = await service.execute(request(), "secret");
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.body.results, []);
 });
 
 test("dispatch rejects a redirect target outside the task allowlist", async () => {

@@ -13,6 +13,7 @@ on:
       - "src/agents/firecracker-executor.js"
       - "guest/firecracker/**"
       - "scripts/build-firecracker-guest-image.sh"
+      - "scripts/prepare-firecracker-host.sh"
       - "tests/unit/firecracker-executor.test.mjs"
       - "tests/unit/avrone-i2-dispatch-queue.test.mjs"
       - "src/agents/avrone-dispatch-queue.js"
@@ -78,5 +79,6 @@ jobs:
           node --test tests/unit/firecracker-executor.test.mjs
           python3 -m py_compile guest/firecracker/avrone-i2-vsock-worker.py
           bash -n scripts/build-firecracker-guest-image.sh
+          bash -n scripts/prepare-firecracker-host.sh
       - name: Test full offline suite
         run: npm test

@@ -33,6 +33,11 @@ test("durable queue enforces strict validation and idempotent task identity", t 
   const { queue } = fixture(t);
   assert.equal(queue.enqueue(request()).status, 202);
   assert.equal(queue.enqueue(request()).created, false);
+  assert.equal(queue.enqueue({
+    max_duration_seconds: 10, max_steps: 6, max_results: 2,
+    allowed_domains: ["example.org"], objective: "Collect public evidence for queue durability validation",
+    task_id: "research-task-queue-001", schema: "avrone-i2.grok-dispatch-request/v1"
+  }).created, false, "JSON property order does not create a second job");
   assert.equal(queue.enqueue(request("research-task-other")).status, 202);
   assert.equal(queue.enqueue({ ...request(), unexpected: "no" }).status, 400);
   assert.equal(queue.enqueue({ ...request(), objective: "different objective value" }).status, 409);
@@ -68,6 +73,21 @@ test("claims use leases and queued jobs recover after a worker lease expires", t
   assert.equal(second.attempts, 2);
   assert.equal(queue.complete(second.task_id, "worker-two", { status: "completed", results: [] }), true);
   assert.equal(queue.get(second.task_id).status, "completed");
+});
+
+test("busy dispatch retries use backoff and stop after a bounded number of attempts", t => {
+  let now = Date.parse("2026-12-02T12:00:00.000Z");
+  const { queue } = fixture(t, { now: () => now });
+  queue.enqueue(request());
+  const first = queue.claim("worker-one");
+  assert.equal(queue.retry(first.task_id, "worker-one", 250, 2), true);
+  assert.equal(queue.claim("worker-two"), null, "retry must not be immediately hot-looped");
+  now += 251;
+  const second = queue.claim("worker-two");
+  assert.equal(second.attempts, 2);
+  assert.equal(queue.retry(second.task_id, "worker-two", 250, 2), true);
+  assert.equal(queue.get(second.task_id).status, "failed");
+  assert.equal(queue.get(second.task_id).error.code, "DISPATCH_BUSY_RETRIES_EXHAUSTED");
 });
 
 test("completed queue state survives database close and reopen", t => {

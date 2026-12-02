@@ -203,9 +203,8 @@ test("graceful worker shutdown requeues an active job instead of canceling it", 
     await new Promise(resolve => setTimeout(resolve, 10));
   assert.equal(queue.get("research-task-queue-001").status, "running");
 
-  runner.close();
-  for (let i = 0; i < 100 && queue.get("research-task-queue-001").status === "running"; i++)
-    await new Promise(resolve => setTimeout(resolve, 10));
+  const shutdown = await runner.close({ graceMs: 1000 });
+  assert.deepEqual(shutdown, { drained: true, active: 0 });
 
   const recovered = queue.get("research-task-queue-001");
   assert.equal(recovered.status, "queued");

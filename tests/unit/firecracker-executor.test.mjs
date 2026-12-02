@@ -1,0 +1,191 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { randomUUID } from "node:crypto";
+import { unlink } from "node:fs/promises";
+import {
+  buildFirecrackerConfig,
+  buildJailerArgs,
+  createFirecrackerExecutor,
+  inspectFirecrackerHost
+} from "../../src/agents/firecracker-executor.js";
+import { getResearchExecutionStatus } from "../../src/agents/research-isolation.js";
+
+const task = () => ({
+  schema: "avrone-i2.grok-dispatch-request/v1",
+  task_id: "firecracker-test-001",
+  objective: "Collect public evidence to validate the isolated guest broker",
+  allowed_domains: ["example.org"],
+  max_results: 3,
+  max_steps: 8,
+  max_duration_seconds: 12
+});
+
+function socketRequest(socketPath, request) {
+  return new Promise((resolve, reject) => {
+    const socket = net.createConnection({ path: socketPath });
+    let buffer = "";
+    const timeout = setTimeout(() => {
+      socket.destroy();
+      reject(new Error("test broker request timed out"));
+    }, 3000);
+    socket.once("connect", () => socket.write(JSON.stringify(request) + "\n"));
+    socket.on("data", chunk => {
+      buffer += chunk.toString("utf8");
+      const index = buffer.indexOf("\n");
+      if (index >= 0) {
+        clearTimeout(timeout);
+        socket.end();
+        try { resolve(JSON.parse(buffer.slice(0, index))); }
+        catch (error) { reject(error); }
+      }
+    });
+    socket.once("error", error => {
+      clearTimeout(timeout);
+      reject(error);
+    });
+  });
+}
+
+test("Firecracker host preflight is disabled unless mode, assets, KVM and pinned identities are configured", async () => {
+  const status = await inspectFirecrackerHost({});
+  assert.equal(status.ready, false);
+  assert.equal(status.code, "FIRECRACKER_NOT_ENABLED");
+  assert.equal(getResearchExecutionStatus({ AVRONE_I2_EXECUTION_MODE: "firecracker" }).ready, false);
+});
+
+test("jailer arguments enforce a non-system identity and bounded cgroup/resource profile", () => {
+  const args = buildJailerArgs({
+    id: randomUUID(),
+    firecrackerBin: "/opt/firecracker/firecracker",
+    jailRootBase: "/run/avrone-fc",
+    uid: 10001,
+    gid: 10001,
+    memoryMiB: 1536,
+    pids: 128,
+    vcpus: 1
+  });
+  assert.ok(args.includes("--new-pid-ns"));
+  assert.ok(args.includes("--cgroup-version"));
+  assert.ok(args.includes("memory.max=1610612736"));
+  assert.ok(args.includes("pids.max=128"));
+  assert.ok(args.includes("cpu.max=100000 100000"));
+  assert.ok(args.includes("--resource-limit"));
+  assert.throws(() => buildJailerArgs({
+    id: randomUUID(), firecrackerBin: "/fc", jailRootBase: "/run/fc",
+    uid: 0, gid: 0, memoryMiB: 1536, pids: 128, vcpus: 1
+  }), /outside the approved profile/);
+});
+
+test("Firecracker device configuration has only rootfs and vsock, with no guest network interface", () => {
+  const config = buildFirecrackerConfig();
+  assert.deepEqual(config.map(item => item.path), [
+    "/machine-config", "/boot-source", "/drives/rootfs", "/vsock", "/actions"
+  ]);
+  assert.equal(config.find(item => item.path === "/vsock").body.guest_cid, 3);
+  assert.equal(config.some(item => /network|tap|iface/i.test(item.path)), false);
+  assert.equal(config.find(item => item.path === "/boot-source").body.boot_args.includes("ip="), false);
+});
+
+test("Firecracker executor fails closed when host preflight fails and never invokes a driver", async () => {
+  let driverCalled = false;
+  const executor = createFirecrackerExecutor({
+    env: { AVRONE_I2_EXECUTION_MODE: "firecracker" },
+    inspect: async () => ({ ready: false, code: "KVM_MISSING", reason: "KVM not available in this test host" }),
+    driver: { async run() { driverCalled = true; } },
+    tools: []
+  });
+  const status = await executor.status();
+  assert.equal(status.ready, false);
+  assert.equal(status.active_mode, null);
+  await assert.rejects(() => executor.execute(task()), /KVM not available/);
+  assert.equal(driverCalled, false);
+});
+
+test("Firecracker guest broker restricts search and scrape to task domains and captures page receipts", async t => {
+  const called = [];
+  const tools = [
+    {
+      name: "web.search",
+      parameters: { type: "object", properties: { query: { type: "string" } } },
+      async run(args) {
+        called.push(["search", args.query]);
+        return {
+          engine: "fixture",
+          results: [
+            { title: "Allowed", url: "https://example.org/allowed", snippet: "safe" },
+            { title: "Subdomain", url: "https://docs.example.org/allowed", snippet: "safe" },
+            { title: "Denied", url: "https://outside.test/denied", snippet: "unsafe" }
+          ]
+        };
+      }
+    },
+    {
+      name: "web.scrape",
+      parameters: { type: "object", properties: { url: { type: "string" } } },
+      async run(args, context) {
+        called.push(["scrape", args.url]);
+        assert.equal(context.allowHost("docs.example.org"), true);
+        return {
+          status: 200,
+          url: args.url,
+          title: "Primary source",
+          text: "Directly captured page text.",
+          truncated: false
+        };
+      }
+    }
+  ];
+  const uid = typeof process.getuid === "function" ? process.getuid() : 1000;
+  const gid = typeof process.getgid === "function" ? process.getgid() : 1000;
+  const hostStatus = {
+    ready: true,
+    microvm_executor_integrated: true,
+    version: "1.14.0",
+    uid, gid,
+    assets: { kernel: { sha256: "a".repeat(64) }, rootfs: { sha256: "b".repeat(64) } }
+  };
+  let capturedBrokerPath;
+  const driver = {
+    async run(request, { broker, identity }) {
+      const socketPath = path.join(os.tmpdir(), "avrone-i2-broker-" + randomUUID() + ".sock");
+      capturedBrokerPath = socketPath;
+      const stop = await broker.listen(socketPath, identity);
+      try {
+        const search = await socketRequest(socketPath, { op: "web.search", args: { query: "public evidence" } });
+        assert.equal(search.results.length, 2);
+        assert.ok(search.results.every(item => new URL(item.url).hostname.endsWith("example.org")));
+        const denied = await socketRequest(socketPath, { op: "web.scrape", args: { url: "https://outside.test/nope" } });
+        assert.match(denied.error, /outside this task/);
+        const scraped = await socketRequest(socketPath, { op: "web.scrape", args: { url: "https://docs.example.org/source" } });
+        assert.equal(scraped.status, 200);
+        assert.equal(scraped.text, "Directly captured page text.");
+        const unknown = await socketRequest(socketPath, { op: "host.shell", args: {} });
+        assert.match(unknown.error, /not allowed/);
+        return { ok: true, task_id: request.task_id };
+      } finally {
+        await stop();
+        await unlink(socketPath).catch(() => {});
+      }
+    }
+  };
+  const executor = createFirecrackerExecutor({
+    env: { AVRONE_I2_EXECUTION_MODE: "firecracker" },
+    tools,
+    inspect: async () => hostStatus,
+    driver
+  });
+  t.after(async () => { if (capturedBrokerPath) await unlink(capturedBrokerPath).catch(() => {}); });
+  const result = await executor.execute(task());
+  assert.equal(result.schema, "avrone-i2.grok-dispatch-response/v1");
+  assert.equal(result.task_id, task().task_id);
+  assert.equal(result.results.length, 1);
+  assert.equal(result.results[0].url, "https://docs.example.org/source");
+  assert.equal(result.results[0].content, "Directly captured page text.");
+  assert.deepEqual(called, [
+    ["search", "public evidence"],
+    ["scrape", "https://docs.example.org/source"]
+  ]);
+});

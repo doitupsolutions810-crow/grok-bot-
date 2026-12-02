@@ -17,7 +17,7 @@ from avrone.tools_extra import register_extra_tools
 
 SKILLS = Path(__file__).resolve().parent.parent / "skills"
 SKILL_FILES = sorted(SKILLS.glob("*/SKILL.md"))
-STEP_RE = re.compile(r"^\s*\d+[.)]\s+([A-Za-z_][\w\-]*)")
+STEP_RE = re.compile(r"^\s*\d+[.)]\s+(?:\*\*)?([A-Za-z_][\w\-]*)")
 TICK_RE = re.compile(r"`([^`\n]+)`")
 IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 

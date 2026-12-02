@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
-import { access, chmod, chown, copyFile, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, unlink } from "node:fs/promises";
+import { access, chmod, chown, copyFile, lstat, mkdir, readFile, realpath, rm } from "node:fs/promises";
 import http from "node:http";
 import net from "node:net";
 import { chatRoute } from "../llm/router.js";
@@ -80,6 +80,7 @@ export async function inspectFirecrackerHost(env = process.env) {
     if (manifest.schema !== "avrone-i2.firecracker-guest-image/v1" ||
         manifest.firecracker_version !== env.AVRONE_I2_FIRECRACKER_VERSION ||
         manifest.architecture !== process.arch ||
+        manifest.firecracker_static_build !== true ||
         manifest.guest_worker?.path !== "/usr/local/sbin/avrone-i2-vsock-worker" ||
         manifest.guest_worker?.statically_pinned !== true ||
         !/^[a-f0-9]{64}$/i.test(manifest.guest_worker?.sha256 || "")) {
@@ -307,31 +308,6 @@ function readSocketLine(socket, maximum = MAX_RESPONSE_BYTES, timeoutMs = 35_000
     socket.once("error", onError);
     socket.once("close", onClose);
   });
-}
-
-async function connectGuest(vsockPath, signal) {
-  const socket = net.createConnection({ path: vsockPath });
-  if (signal?.aborted) {
-    socket.destroy();
-    throw signal.reason || new Error("microVM execution canceled");
-  }
-  const abort = () => socket.destroy(signal.reason || new Error("microVM execution canceled"));
-  signal?.addEventListener("abort", abort, { once: true });
-  try {
-    await new Promise((resolve, reject) => {
-      socket.once("connect", resolve);
-      socket.once("error", reject);
-    });
-    socket.write("CONNECT " + GUEST_VSOCK_PORT + "\n");
-    const ack = await readSocketLine(socket, 256, 5000);
-    if (!/^OK \d+$/.test(ack)) throw new Error("Firecracker vsock handshake was rejected");
-    return socket;
-  } catch (error) {
-    socket.destroy();
-    throw error;
-  } finally {
-    signal?.removeEventListener("abort", abort);
-  }
 }
 
 async function waitForPath(socketPath, child, timeoutMs = 12_000) {

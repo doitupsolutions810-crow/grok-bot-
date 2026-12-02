@@ -112,6 +112,45 @@ test("dispatch rejects a redirect target outside the task allowlist", async () =
   assert.deepEqual(result.body.results, []);
 });
 
+test("dispatch enforces a bounded concurrent-task limit", async () => {
+  let finish;
+  const service = createAvroneResearchDispatch({
+    tools: [tool("web.search", async () => ({})), tool("web.scrape", async () => ({}))],
+    token: "secret",
+    maxActive: 1,
+    getAgent: () => ({ id: "grok-researcher" }),
+    runAgent: async () => new Promise(resolve => { finish = resolve; })
+  });
+  const pending = service.execute(request(), "secret");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(service.activeCount(), 1);
+  const second = await service.execute({ ...request(), task_id: "research-task-456" }, "secret");
+  assert.equal(second.status, 429);
+  assert.equal(second.body.code, "DISPATCH_BUSY");
+  finish("{}");
+  assert.equal((await pending).status, 200);
+  assert.equal(service.activeCount(), 0);
+});
+
+test("dispatch does not retain non-successful source pages", async () => {
+  const service = createAvroneResearchDispatch({
+    tools: [
+      tool("web.search", async () => ({ results: [] })),
+      tool("web.scrape", async () => ({ status: 404, url: "https://example.org/missing", text: "not found page" }))
+    ],
+    token: "secret",
+    getAgent: () => ({ id: "grok-researcher" }),
+    runAgent: async (_agent, _prompt, tools) => {
+      const response = await tools[1].run({ url: "https://example.org/missing" });
+      assert.match(response.error, /successful HTTP status/);
+      return "model says there is evidence";
+    }
+  });
+  const result = await service.execute(request(), "secret");
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.body.results, []);
+});
+
 test("caller cancellation aborts dispatch and clears its active task state", async () => {
   const controller = new AbortController();
   const service = createAvroneResearchDispatch({

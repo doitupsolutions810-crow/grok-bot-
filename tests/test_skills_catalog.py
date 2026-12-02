@@ -70,7 +70,8 @@ def test_new_playbooks_use_their_core_tools():
     tri = (SKILLS / "incident-triage" / "SKILL.md").read_text()
     for t in ("shell", "write_file", "evolve_propose", "env_install"):
         assert t in cov
-    for t in ("task.board", "terminal"):
+    for t in ("task.board", "shell", "python", "memory_recall",
+              "env_install", "evolve_propose", "artifact_save"):
         assert t in tri
 
 
@@ -81,5 +82,5 @@ def test_loader_lists_shipped_skills(monkeypatch):
     ctx = SimpleNamespace(core=SimpleNamespace(codex=SimpleNamespace(emit=lambda *a, **k: None)),
                           run_id="r", name="A", depth=0)
     out = asyncio.run(agentkit.t_skill_list(ctx, {}))
-    assert "- incident-triage: Playbook for triaging a production incident" in out
+    assert "- incident-triage: Triage a failed production incident" in out
     assert "- test-coverage-sweep: Find AVRONE's weakest-covered modules" in out

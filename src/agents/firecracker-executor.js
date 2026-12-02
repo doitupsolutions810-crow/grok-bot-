@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
-import { access, chmod, chown, copyFile, lstat, mkdir, readFile, realpath, rm } from "node:fs/promises";
+import { access, chmod, chown, copyFile, lstat, mkdir, open, readFile, realpath, rm } from "node:fs/promises";
+import { createReadStream } from "node:fs";
 import http from "node:http";
 import net from "node:net";
 import { chatRoute } from "../llm/router.js";
@@ -20,8 +21,47 @@ function hashMatches(actual, expected) {
 }
 
 async function sha256File(filename) {
-  const data = await readFile(filename);
-  return createHash("sha256").update(data).digest("hex");
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(filename)) hash.update(chunk);
+  return hash.digest("hex");
+}
+
+async function assertStaticElf(filename, label) {
+  const handle = await open(filename, "r");
+  try {
+    const ident = Buffer.alloc(16);
+    const first = await handle.read(ident, 0, ident.length, 0);
+    if (first.bytesRead !== ident.length || ident.subarray(0, 4).toString("hex") !== "7f454c46")
+      throw new Error(label + " is not an ELF executable");
+    const elfClass = ident[4];
+    const endian = ident[5];
+    if (![1, 2].includes(elfClass) || ![1, 2].includes(endian))
+      throw new Error(label + " has an unsupported ELF format");
+    const header = Buffer.alloc(elfClass === 2 ? 64 : 52);
+    const readHeader = await handle.read(header, 0, header.length, 0);
+    if (readHeader.bytesRead !== header.length) throw new Error(label + " ELF header is truncated");
+    const le = endian === 1;
+    const phoffBig = elfClass === 2
+      ? (le ? header.readBigUInt64LE(32) : header.readBigUInt64BE(32))
+      : BigInt(le ? header.readUInt32LE(28) : header.readUInt32BE(28));
+    if (phoffBig > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error(label + " ELF program header offset is invalid");
+    const phoff = Number(phoffBig);
+    const phentsize = le ? header.readUInt16LE(elfClass === 2 ? 54 : 42) : header.readUInt16BE(elfClass === 2 ? 54 : 42);
+    const phnum = le ? header.readUInt16LE(elfClass === 2 ? 56 : 44) : header.readUInt16BE(elfClass === 2 ? 56 : 44);
+    if (!phnum || phnum > 1024 || phentsize < (elfClass === 2 ? 56 : 32))
+      throw new Error(label + " ELF program header table is invalid");
+    const table = Buffer.alloc(phentsize * phnum);
+    const readTable = await handle.read(table, 0, table.length, phoff);
+    if (readTable.bytesRead !== table.length) throw new Error(label + " ELF program header table is truncated");
+    for (let index = 0; index < phnum; index++) {
+      const offset = index * phentsize;
+      const type = le ? table.readUInt32LE(offset) : table.readUInt32BE(offset);
+      if (type === 3) throw new Error(label + " is dynamically linked; Firecracker requires a static build");
+    }
+    return true;
+  } finally {
+    await handle.close();
+  }
 }
 
 async function assertTrustedFile(filename, expectedHash, label, executable = false) {
@@ -75,6 +115,10 @@ export async function inspectFirecrackerHost(env = process.env) {
     const kvm = await lstat("/dev/kvm");
     if (!kvm.isCharacterDevice()) throw new Error("/dev/kvm is not a character device");
     await access("/dev/kvm", 6);
+    const controllers = (await readFile("/sys/fs/cgroup/cgroup.controllers", "utf8")).trim().split(/\\s+/);
+    const missingControllers = ["cpu", "memory", "pids"].filter(name => !controllers.includes(name));
+    if (missingControllers.length) throw new Error("cgroup-v2 controllers missing: " + missingControllers.join(", "));
+    await access("/sys/fs/cgroup/cgroup.subtree_control", 6);
     const manifestFile = await assertTrustedFile(env.AVRONE_I2_FIRECRACKER_MANIFEST, env.AVRONE_I2_FIRECRACKER_MANIFEST_SHA256, "guest manifest");
     const manifest = JSON.parse(await readFile(manifestFile.path, "utf8"));
     if (manifest.schema !== "avrone-i2.firecracker-guest-image/v1" ||
@@ -93,6 +137,10 @@ export async function inspectFirecrackerHost(env = process.env) {
     await Promise.all([
       executableVersion(firecracker.path, env.AVRONE_I2_FIRECRACKER_VERSION),
       executableVersion(jailer.path, env.AVRONE_I2_FIRECRACKER_VERSION)
+    ]);
+    await Promise.all([
+      assertStaticElf(firecracker.path, "Firecracker binary"),
+      assertStaticElf(jailer.path, "Firecracker jailer")
     ]);
     if (manifest.kernel_sha256 !== kernel.sha256 || manifest.rootfs_sha256 !== rootfs.sha256)
       throw new Error("kernel/rootfs hashes do not match the pinned guest image manifest");

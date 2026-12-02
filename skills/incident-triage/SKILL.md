@@ -1,6 +1,6 @@
 ---
 name: incident-triage
-description: Playbook for triaging a production incident end-to-end: reproduce, assess blast radius, stabilize, verify recovery, and write the postmortem.
+description: Triage a failed production incident end-to-end: reproduce, assess blast radius, stabilize, verify recovery, and write the postmortem.
 ---
 
 # Incident Triage Playbook

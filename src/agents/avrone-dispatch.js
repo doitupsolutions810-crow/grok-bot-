@@ -204,6 +204,7 @@ export function createAvroneResearchDispatch({
         agentName: "grok-researcher",
         maxSteps: Math.min(MAX_TOOL_STEPS, Math.max(2, Math.min(body.max_steps, body.max_results + 2))),
         signal: controller.signal,
+        includeContext: false,
         ctx: context
       });
       if (controller.signal.aborted) throw abortError(controller.signal);

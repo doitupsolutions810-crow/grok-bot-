@@ -44,6 +44,13 @@ def test_grok_compose_least_privilege():
     assert svc["environment"]["DOCKER_HOST"] == "tcp://socket-proxy:2375"
 
 
+def test_socket_proxy_isolated_from_other_sidecars():
+    services = _services()
+    assert services["socket-proxy"]["networks"] == ["docker-control"]
+    assert set(services["grok-bot"]["networks"]) == {"default", "docker-control"}
+    assert _services().get("networks", {}).get("docker-control", {}).get("internal") is True
+
+
 def test_socket_proxy_has_explicit_endpoint_allowlist():
     proxy = _services()["socket-proxy"]["environment"]
     assert proxy["CONTAINERS"] == 1

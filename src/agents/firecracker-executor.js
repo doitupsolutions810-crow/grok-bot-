@@ -227,7 +227,7 @@ export function buildJailerArgs({
 }) {
   if (!/^[a-f0-9-]{36}$/i.test(id)) throw new TypeError("VM id must be a UUID");
   if (![uid, gid, memoryMiB, pids, vcpus].every(Number.isInteger)) throw new TypeError("jailer resource values must be integers");
-  if (uid < 1000 || gid < 1000 || memoryMiB < 256 || memoryMiB > 4096 || pids < 32 || pids > 512 || vcpus !== 1)
+  if (uid < 100_000 || gid < 100_000 || memoryMiB < 256 || memoryMiB > 4096 || pids < 32 || pids > 512 || vcpus !== 1)
     throw new RangeError("VM identity or resource limit is outside the approved profile");
   if (typeof jailRootBase !== "string" || !path.isAbsolute(jailRootBase) || jailRootBase.includes("..")) throw new TypeError("jailer base must be absolute and traversal-free");
   if (typeof parentCgroup !== "string" || !/^[A-Za-z0-9_.-]{1,64}$/.test(parentCgroup)) throw new TypeError("parent cgroup must be a safe single path component");

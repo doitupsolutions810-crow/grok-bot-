@@ -85,6 +85,18 @@ def test_compose_defaults_to_loopback_and_persistent_state_is_explicit():
     assert svc["extra_hosts"] == ["host.docker.internal:host-gateway"]
 
 
+def test_bridge_bootstrap_generates_secrets_and_rejects_non_internal_networks():
+    script = (ROOT / "scripts" / "setup-avrone-bridge.sh").read_text(encoding="utf-8")
+    assert "openssl rand -hex 32" in script
+    assert "docker network create --driver bridge --internal" in script
+    assert 'INTERNAL="$(docker network inspect --format \'{{.Internal}}\' "$NETWORK")"' in script
+    assert "Refusing to use non-internal Docker bridge network" in script
+    assert 'set_env "$GROK_ENV" AVRONE_URL "http://avrone:8710"' in script
+    assert "chmod 600" in script
+    assert "Shared credential synchronized in both service environments (value not displayed)." in script
+    assert 'echo "$BRIDGE_TOKEN"' not in script
+
+
 def test_dockerignore_keeps_runtime_state_and_local_config_out_of_image():
     lines = (ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines()
     for pattern in (".env*", "data/", "workspace/", "config/", "models/", "voices/", ".git/"):

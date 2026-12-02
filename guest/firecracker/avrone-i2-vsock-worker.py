@@ -58,6 +58,8 @@ def read_line(sock, maximum):
             raise ConnectionError("vsock channel closed before newline")
         newline = chunk.find(b"\n")
         if newline >= 0:
+            if len(data) + newline > maximum:
+                raise ValueError("vsock message exceeds configured size")
             data.extend(chunk[:newline])
             return bytes(data)
         data.extend(chunk)

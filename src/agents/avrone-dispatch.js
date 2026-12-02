@@ -189,7 +189,7 @@ export function createAvroneResearchDispatch({
         signal: controller.signal,
         allowHost: host => allowedHost(host, domains)
       };
-      const answer = await runAgent(agent, prompt, availableTools, {
+      await runAgent(agent, prompt, availableTools, {
         runId: "avrone-i2:" + body.task_id,
         agentName: "grok-researcher",
         maxSteps: Math.min(MAX_TOOL_STEPS, Math.max(2, Math.min(body.max_steps, body.max_results + 2))),

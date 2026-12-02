@@ -32,6 +32,8 @@ A root-owned manifest file, pinned separately by the host, must use this shape:
   "firecracker_version": "PINNED_RELEASE",
   "firecracker_static_build": true,
   "architecture": "x64",
+  "guest_vsock_support": true,
+  "guest_kernel_config_sha256": "64_HEX_SHA256",
   "kernel_sha256": "64_HEX_SHA256",
   "rootfs_sha256": "64_HEX_SHA256",
   "guest_worker": {

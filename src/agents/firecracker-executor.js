@@ -466,14 +466,21 @@ async function waitForPath(socketPath, child, timeoutMs = 12_000) {
   throw new Error("Firecracker API socket was not created before the startup deadline");
 }
 
-async function terminateChild(child, timeoutMs = 3000) {
-  if (child.exitCode !== null || child.killed) return;
-  child.kill("SIGTERM");
-  await Promise.race([
-    new Promise(resolve => child.once("exit", resolve)),
-    new Promise(resolve => setTimeout(resolve, timeoutMs))
+async function waitForChildExit(child, timeoutMs) {
+  if (child.exitCode !== null) return true;
+  return Promise.race([
+    new Promise(resolve => child.once("exit", () => resolve(true))),
+    new Promise(resolve => setTimeout(() => resolve(false), timeoutMs))
   ]);
-  if (child.exitCode === null) child.kill("SIGKILL");
+}
+
+async function terminateChild(child, timeoutMs = 3000) {
+  if (child.exitCode !== null) return;
+  if (!child.killed) child.kill("SIGTERM");
+  if (await waitForChildExit(child, timeoutMs)) return;
+  child.kill("SIGKILL");
+  if (!(await waitForChildExit(child, 2000)))
+    throw Object.assign(new Error("Firecracker jailer did not exit after SIGKILL"), { code: "FIRECRACKER_PROCESS_STUCK" });
 }
 
 export function createFirecrackerDriver({
@@ -555,18 +562,22 @@ export function createFirecrackerDriver({
         return { ok: true, task_id: request.task_id };
       } finally {
         guestSocket?.destroy();
-        try { await stopBroker?.(); } catch {}
-        if (child) await terminateChild(child);
+        let cleanupFailure = null;
+        try { await stopBroker?.(); } catch (error) { cleanupFailure ||= error; }
+        if (child) {
+          try { await terminateChild(child); } catch (error) { cleanupFailure ||= error; }
+        }
         try {
           await rmdir(cgroupPath);
         } catch (error) {
-          if (error.code !== "ENOENT") {
-            throw Object.assign(new Error("Firecracker task cgroup cleanup failed: " + String(error.message || error)), {
-              code: "FIRECRACKER_CGROUP_CLEANUP_FAILED"
-            });
-          }
+          if (error.code !== "ENOENT") cleanupFailure ||= Object.assign(
+            new Error("Firecracker task cgroup cleanup failed: " + String(error.message || error)),
+            { code: "FIRECRACKER_CGROUP_CLEANUP_FAILED" }
+          );
         }
-        await rm(path.join(jailRootBase, binaryName, id), { recursive: true, force: true });
+        try { await rm(path.join(jailRootBase, binaryName, id), { recursive: true, force: true }); }
+        catch (error) { cleanupFailure ||= Object.assign(new Error("Firecracker jail cleanup failed: " + String(error.message || error)), { code: "FIRECRACKER_JAIL_CLEANUP_FAILED" }); }
+        if (cleanupFailure) throw cleanupFailure;
       }
     }
   };

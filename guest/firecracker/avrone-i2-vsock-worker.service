@@ -5,12 +5,12 @@ Before=multi-user.target
 ConditionPathExists=/usr/local/sbin/avrone-i2-vsock-worker
 
 [Service]
-Type=oneshot
+Type=simple
 User=avrone
 Group=avrone
 ExecStart=/usr/bin/python3 /usr/local/sbin/avrone-i2-vsock-worker
 Restart=no
-TimeoutStartSec=45
+TimeoutStopSec=3
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict

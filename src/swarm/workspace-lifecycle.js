@@ -114,7 +114,7 @@ export class WorkspaceLifecycle {
   identity(tenant, jobId) {
     if (typeof tenant !== "string" || !TENANT_ID.test(tenant)) throw new TypeError("invalid tenant");
     if (typeof jobId !== "string" || !JOB_ID.test(jobId)) throw new TypeError("invalid jobId");
-    return { jobKey: digest(tenant + "\0" + jobId), tenantDigest: digest(tenant) };
+    return { jobKey: digest(tenant + "\0" + jobId), tenantDigest: "sha256:" + digest(tenant) };
   }
 
   begin({ tenant, jobId, role, runId, workspaceAgent }) {

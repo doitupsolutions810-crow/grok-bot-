@@ -237,6 +237,15 @@ export function ownTurn(text, roster = []) {
   return t.slice(0, m.index).trim();
 }
 
+// Seen live (CI 49715915986): grok-main wrote "Grok Main, I think testing file upload limits is…",
+// addressing itself. Drop a vocative of the speaker's own name or id at the start of a sentence.
+export function dropSelfAddress(text, agent = {}) {
+  const names = [agent?.name, agent?.id].filter(Boolean).map(n => String(n).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  if (!names.length) return String(text ?? "");
+  const re = new RegExp(`(^|[.!?]\\s+)(?:${names.join("|")}),\\s+([a-z])`, "gi");
+  return String(text ?? "").replace(re, (_m, lead, c) => lead + c.toUpperCase());
+}
+
 // ---------- council: a real round-table between named agents ----------
 export async function council({ topic, agents, rounds = 1, runAgent, tools, getAgent, runId = "" }) {
   topic = clean(topic, 2000);
@@ -257,7 +266,7 @@ export async function council({ topic, agents, rounds = 1, runAgent, tools, getA
       try { text = await runAgent(a, prompt, tools, { runId, agentName: a.id, maxSteps: 4 }); }
       catch (e) { text = `I could not take my turn because of an error: ${e.message}`; }
       if (typeof text !== "string") text = JSON.stringify(text);
-      text = ownTurn(text, roster);
+      text = dropSelfAddress(ownTurn(text, roster), a);
       if (/^Reached max tool steps/.test(text)) text = "(I used all my tool steps this round without writing a reply.)";
       post({ from: a.id, kind: "note", text: text || "(no reply)", runId });
     }

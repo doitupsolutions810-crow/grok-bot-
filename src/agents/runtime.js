@@ -28,11 +28,22 @@ export function placeholderArg(args) {
     "List what exists first (harness.list for the code, terminal `ls` or node.exec `ls` on your node), then use a path from that list.";
 }
 
+// Seen live (CI 49715915986): agents called mcp.filesystem.create_directory / get_file_size / upload_file,
+// tools that do not exist here. Say so, and name the real tools closest to what it asked for.
+export function unknownTool(name, available = []) {
+  const parts = n => new Set(String(n).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean));
+  const want = parts(name);
+  const scored = available.map(t => { const p = parts(t.name); let n = 0; for (const w of want) if (p.has(w)) n++; return [n, t.name]; })
+    .sort((a, b) => b[0] - a[0] || a[1].localeCompare(b[1])).slice(0, 6).map(x => x[1]);
+  return `unknown tool: ${name}. That tool does not exist here, so do not describe or retry it. ` +
+    `Real tools you can call: ${scored.join(", ") || "(none)"}.`;
+}
+
 async function execTool(available, name, args, ctx, runId) {
   const tool = available.find(t => t.name === name);
   let result;
   const ph = placeholderArg(args);
-  try { result = ph ? { error: ph } : tool ? await tool.run(args, ctx) : { error: `unknown tool: ${name}` }; }
+  try { result = ph ? { error: ph } : tool ? await tool.run(args, ctx) : { error: unknownTool(name, available) }; }
   catch (e) { result = { error: e.message }; }
   emit(runId, "tool.result", { agent: ctx?.agent, tool: name, ok: !result?.error });
   lattice.record("tool_result", { agent: ctx?.agent, runId, text: `${name}: ${result?.error ? "error: " + result.error : JSON.stringify(result ?? null)}`, data: { tool: name, ok: !result?.error } });

@@ -2253,3 +2253,23 @@ test("eureka board: 'It seems…', 'It's important to…' and 'Doing X will ensu
     "Its upload limit is 10 MB, and env.record refused a 12 MB entry with a size error.",
   ]) assert.equal(D.isFinding(s), true, s);
 });
+
+// ================= round 41: CI 49715915986 — made-up tools, agents addressing themselves =================
+test("runtime: a made-up tool name gets 'does not exist' plus the closest real tools", async () => {
+  const RT = await import("../../src/agents/runtime.js");
+  const tools = ["terminal", "node.exec", "env.record", "env.state", "web.fetch", "harness.list"].map(name => ({ name }));
+  const msg = RT.unknownTool("mcp.filesystem.create_directory", tools);
+  assert.match(msg, /^unknown tool: mcp\.filesystem\.create_directory\. That tool does not exist here/);
+  assert.match(msg, /Real tools you can call: .*terminal/);
+  assert.match(RT.unknownTool("env.upload_file", tools), /Real tools you can call: env\.record, env\.state/);
+  assert.match(RT.unknownTool("x", []), /\(none\)/);
+});
+
+test("council: a speaker addressing itself by name loses the vocative, teammates' names stay", async () => {
+  const D = await import("../../src/agents/dialogue.js");
+  const me = { id: "grok-main", name: "Grok Main" };
+  assert.equal(D.dropSelfAddress("EUREKA: Uploads over 10 MB fail. Grok Main, I think we test that next.", me), "EUREKA: Uploads over 10 MB fail. I think we test that next.");
+  assert.equal(D.dropSelfAddress("grok-main, please run it.", me), "Please run it.");
+  assert.equal(D.dropSelfAddress("Edge Critic, please run it.", me), "Edge Critic, please run it.");
+  assert.equal(D.dropSelfAddress("I asked Grok Main, and it agreed.", me), "I asked Grok Main, and it agreed.");
+});

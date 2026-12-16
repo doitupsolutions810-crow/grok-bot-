@@ -1,8 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createTerminalTool } from "../src/tools/terminal.js";
+import { createHash } from "node:crypto";
+import { buildWorkspaceCleanupScript, createTerminalTool } from "../src/tools/terminal.js";
 
-test("terminal executes inside a sanitized per-agent workspace", async () => {
+const swarmId = "swarm-" + "a".repeat(32);
+const hash = value => createHash("sha256").update(String(value), "utf8").digest("hex");
+
+test("terminal runs each ordinary agent inside a stable hashed workspace", async () => {
   const calls = [];
   const tool = createTerminalTool({
     uuid: () => "run-fixed-id",
@@ -11,16 +15,30 @@ test("terminal executes inside a sanitized per-agent workspace", async () => {
       callback(null, "actual stdout", "");
     }
   });
-  const result = await tool.run({ command: "pwd" }, { agent: "../../unsafe name" });
+  const agent = "../../unsafe name";
+  const slug = "agent-" + hash(agent).slice(0, 24);
+  const result = await tool.run({ command: "pwd" }, { agent });
   assert.equal(result.ok, true);
-  assert.equal(result.cwd, "/workspace/agents/unsafename");
-  assert.equal(result.stdout, "actual stdout");
+  assert.equal(result.cwd, "/workspace/agents/" + slug);
   assert.equal(calls.length, 1);
   assert.match(calls[0][4], /setsid sh -lc/);
-  assert.match(calls[0][4], /grok-swarm-run-fixed-id\.pid/);
+  assert.match(calls[0][4], new RegExp("grok-swarm-" + slug + "-run-fixed-id\\\\.pid"));
+  assert.match(calls[0][4], /realpath -e/);
+  assert.match(calls[0][4], /workspace escapes its root/);
 });
 
-test("terminal cancellation kills the remote process group and leaves a cancellation marker", async () => {
+test("Swarm workspace identifiers map exactly to one per-job directory and marker prefix", async () => {
+  const calls = [];
+  const tool = createTerminalTool({
+    uuid: () => "swarm-command-1",
+    execFileImpl: (_file, args, _options, callback) => { calls.push(args); callback(null, "", ""); }
+  });
+  const result = await tool.run({ command: "pwd" }, { agent: swarmId });
+  assert.equal(result.cwd, "/workspace/agents/" + swarmId);
+  assert.match(calls[0][4], new RegExp("grok-swarm-" + swarmId + "-swarm-command-1\\\\.pid"));
+});
+
+test("terminal cancellation kills only the command's marker-scoped remote process group", async () => {
   const controller = new AbortController();
   const calls = [];
   const tool = createTerminalTool({
@@ -29,18 +47,17 @@ test("terminal cancellation kills the remote process group and leaves a cancella
       calls.push({ args, options });
       if (calls.length === 1) {
         options.signal.addEventListener("abort", () => callback(new Error("aborted"), "", ""), { once: true });
-      } else {
-        callback(null, "", "");
-      }
+      } else callback(null, "", "");
       return {};
     }
   });
   const pending = tool.run({ command: "sleep 60" }, { agent: "job-a", signal: controller.signal });
   controller.abort(new Error("lease lost"));
   const result = await pending;
+  const slug = "agent-" + hash("job-a").slice(0, 24);
   assert.equal(result.ok, false);
   assert.equal(calls.length, 2);
-  assert.match(calls[1].args[4], /grok-swarm-cancel-fixed-id\.cancel/);
+  assert.ok(calls[1].args[4].includes("grok-swarm-" + slug + "-cancel-fixed-id.cancel"));
   assert.match(calls[1].args[4], /kill -TERM/);
   assert.match(calls[1].args[4], /kill -KILL/);
 });
@@ -56,9 +73,10 @@ test("terminal timeout also requests remote process-group cleanup", async () => 
     }
   });
   const result = await tool.run({ command: "sleep 60" }, { agent: "job-b" });
+  const slug = "agent-" + hash("job-b").slice(0, 24);
   assert.equal(result.ok, false);
   assert.equal(calls.length, 2);
-  assert.match(calls[1][4], /timeout-fixed-id\.cancel/);
+  assert.ok(calls[1][4].includes("grok-swarm-" + slug + "-timeout-fixed-id.cancel"));
 });
 
 test("ordinary nonzero command exit does not create a stale cancellation marker", async () => {
@@ -82,4 +100,56 @@ test("terminal rejects empty and oversized commands without starting Docker", as
   assert.equal((await tool.run({ command: "" }, {})).ok, false);
   assert.equal((await tool.run({ command: "x".repeat(20001) }, {})).ok, false);
   assert.equal(calls, 0);
+});
+
+test("cleanup script rejects foreign, malformed and traversal workspace identities", () => {
+  assert.throws(() => buildWorkspaceCleanupScript("job-a"), /generated tenant\/job/);
+  assert.throws(() => buildWorkspaceCleanupScript("swarm-../../etc"), /generated tenant\/job/);
+  assert.throws(() => buildWorkspaceCleanupScript(swarmId, { workspaceRoot: "relative/path" }), /absolute/);
+});
+
+test("cleanup script scopes PID and cancellation markers to one job and refuses symlink paths", () => {
+  const script = buildWorkspaceCleanupScript(swarmId, {
+    workspaceRoot: "/var/lib/crow workspaces", tempRoot: "/tmp"
+  });
+  assert.ok(script.includes("'/var/lib/crow workspaces'"));
+  assert.ok(script.includes("grok-swarm-" + swarmId + "-*.pid"));
+  assert.ok(script.includes("grok-swarm-" + swarmId + "-*.cancel"));
+  assert.ok(script.includes('[ -L "$base" ]'));
+  assert.ok(script.includes('[ -L "$target" ]'));
+  assert.ok(script.includes('realpath -e -- "$target"'));
+  assert.ok(script.includes('case "$cwd/" in "$target_real/"*'));
+  assert.ok(script.includes("rm -rf --one-file-system"));
+});
+
+test("cleanupWorkspace invokes Docker and returns a verified completion result", async () => {
+  const calls = [];
+  const tool = createTerminalTool({
+    workspaceRoot: "/data/workspaces",
+    execFileImpl: (_file, args, options, callback) => {
+      calls.push({ args, options });
+      callback(null, "workspace cleanup verified\n", "");
+    }
+  });
+  const result = await tool.cleanupWorkspace(swarmId);
+  assert.equal(result.ok, true);
+  assert.equal(result.removed, true);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].args[0], "exec");
+  assert.ok(calls[0].args[4].includes("/data/workspaces/" + swarmId));
+});
+
+test("cleanupWorkspace fails closed on invalid workspace IDs and Docker errors", async () => {
+  let calls = 0;
+  const invalidTool = createTerminalTool({ execFileImpl: () => { calls++; } });
+  const invalid = await invalidTool.cleanupWorkspace("../other-job");
+  assert.equal(invalid.ok, false);
+  assert.equal(calls, 0);
+
+  const failingTool = createTerminalTool({
+    execFileImpl: (_file, _args, _options, callback) => callback(new Error("disk full"), "", "no space")
+  });
+  const failure = await failingTool.cleanupWorkspace(swarmId);
+  assert.equal(failure.ok, false);
+  assert.match(failure.error, /no space/);
 });

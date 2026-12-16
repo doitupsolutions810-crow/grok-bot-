@@ -1,6 +1,13 @@
-import test from "node:test";
+import baseTest from "node:test";
 import assert from "node:assert/strict";
-import { createAvroneResearchDispatch, validateAvroneDispatchRequest } from "../../src/agents/avrone-dispatch.js";
+import { existsSync } from "node:fs";
+// This test reached main (dc2c495) without the module it tests, which lives on
+// feat/avrone-i2-research-sandbox-defaults; that turned every live-tests run red at step 4.
+// It runs as soon as src/agents/avrone-dispatch.js is merged, and is skipped (not failed) until then.
+const modUrl = new URL("../../src/agents/avrone-dispatch.js", import.meta.url);
+const mod = existsSync(modUrl) ? await import(modUrl.href) : null;
+const { createAvroneResearchDispatch, validateAvroneDispatchRequest } = mod || {};
+const test = mod ? baseTest : (name, ...rest) => baseTest.skip(`${name} (needs src/agents/avrone-dispatch.js from feat/avrone-i2-research-sandbox-defaults)`, ...rest);
 import { guardedFetch } from "../../src/tools/netguard.js";
 
 const request = () => ({

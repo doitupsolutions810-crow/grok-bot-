@@ -2151,3 +2151,64 @@ test("dialogue: 'EUREKA: EUREKA: EUREKA:' is one EUREKA, and its finding still l
   assert.equal(D.findingOnly("EUREKA: EUREKA: EUREKA: Using node.exec to list services on a node shows what is running there. Let's go."),
     "Using node.exec to list services on a node shows what is running there.");
 });
+
+// ================= round 38: CI 46029869866 + 46034445149 — plans as eurekas, echoed prompts, spent tool steps =================
+test("eureka board: expected benefits ('will help us', 'By observing…, we can') and 'we should verify' are plans, not findings", async () => {
+  const D = await import("../../src/agents/dialogue.js");
+  for (const s of [
+    "Writing a test plan will help us systematically document and track our findings, ensuring comprehensive coverage of edge cases and user functionality.",
+    "Running test cases on the current system will allow us to observe how it behaves under edge cases, which will inform our next steps in testing and fixing.",
+    "By observing the outcomes, we can identify any issues and refine our approach for future testing and development.",
+    "By creating a test agent in a separate environment, we can observe the outcomes without affecting the current system, ensuring clear and reliable results.",
+    "The team has identified a clear path forward by focusing on even more robust testing of edge cases and ensuring user functionality for agent creation and custom instructions.",
+    "We should also verify that agent names are unique across restarts.",
+  ]) assert.equal(D.isFinding(s), false, s);
+  for (const s of [
+    "Running ls on grok-node-api printed only data and logs, so the source tree is not mounted in agent nodes.",
+    "The terminal returned exit code 0 for a command that printed an error, so exit codes alone cannot be trusted.",
+  ]) assert.equal(D.isFinding(s), true, s);
+});
+
+test("runtime: sentences an agent copies from its own prompt are dropped from its thoughts and answer", async () => {
+  const RT = await import("../../src/agents/runtime.js");
+  const prompt = "Topic: x\n\nUse your tools or skills if they help. Then reply to your teammates in a short paragraph of proper English: build on or challenge what they said, and end with one concrete next step.";
+  const live = "I will now run the `terminal` command with the correct path to list the recent logs. Use your tools or skills if they help.";
+  assert.equal(RT.dropEcho(live, prompt), "I will now run the `terminal` command with the correct path to list the recent logs.");
+  assert.equal(RT.dropEcho("Short. Fine.", prompt), "Short. Fine.");
+  assert.equal(RT.dropEcho("Anything at all here.", ""), "Anything at all here.");
+});
+
+test("runtime: when tool steps run out, one tool-free wrap-up call still gets the agent's words (stub model)", async () => {
+  const call = n => ({ role: "assistant", content: "", tool_calls: [{ id: "c" + n, type: "function", function: { name: "probe.echo", arguments: '{"x":1}' } }] });
+  const replies = [call(1), call(2), { role: "assistant", content: "The probe returned ok both times, so the echo tool works." }];
+  const seen = [];
+  const srv = http.createServer((req, res) => { let b = ""; req.on("data", d => b += d); req.on("end", () => {
+    const body = JSON.parse(b); seen.push(body);
+    const msg = replies.shift() || { role: "assistant", content: "extra" };
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ id: "x", object: "chat.completion", created: 0, model: "m", choices: [{ index: 0, finish_reason: "stop", message: msg }] }));
+  }); });
+  await new Promise(r => srv.listen(0, r)); srv.unref();
+  const saved = { u: process.env.OLLAMA_URL, c: process.env.MODEL_CHAIN };
+  process.env.OLLAMA_URL = `http://127.0.0.1:${srv.address().port}`; process.env.MODEL_CHAIN = "stub:1b";
+  const RT = await import(`../../src/agents/runtime.js?r38=${Date.now()}`);
+  let ran = 0;
+  const tools = [{ name: "probe.echo", description: "echo", parameters: { type: "object", properties: {} }, run: async () => { ran++; return { ok: true }; } }];
+  const out = await RT.runAgent({ id: "wrap-probe", tools: ["*"], systemPrompt: "x", model: `wrap-stub-${Date.now()}:1b` }, "probe it", tools, { runId: "r38", maxSteps: 2 });
+  assert.equal(out, "The probe returned ok both times, so the echo tool works.");
+  assert.equal(ran, 2);
+  const last = seen.at(-1);
+  assert.match(String(last.messages.at(-1).content), /used all your tool steps/);
+  assert.ok(!last.tools?.length, "the wrap-up offers no tools");
+  process.env.OLLAMA_URL = saved.u ?? ""; if (!saved.u) delete process.env.OLLAMA_URL;
+  if (saved.c === undefined) delete process.env.MODEL_CHAIN; else process.env.MODEL_CHAIN = saved.c;
+  srv.close();
+});
+
+test("runtime: dropping an echoed sentence keeps line breaks, so an EUREKA: line still starts its own line", async () => {
+  const RT = await import("../../src/agents/runtime.js");
+  const prompt = "Use your tools or skills if they help. Then reply to your teammates.";
+  const t = "I agree, and we should also test unicode names.\nEUREKA: Unicode agent names need slug fallbacks.";
+  assert.equal(RT.dropEcho(t, prompt), t, "nothing echoed: untouched");
+  assert.equal(RT.dropEcho("Use your tools or skills if they help. Done.\nEUREKA: Names need slugs.", prompt), "Done.\nEUREKA: Names need slugs.");
+});

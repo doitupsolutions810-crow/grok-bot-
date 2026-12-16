@@ -100,6 +100,29 @@ export function narratedTools(content, offered) {
   return out;
 }
 
+// Seen live (CI 46034445149): a 3B model repeated its own instructions ("Use your tools or skills if
+// they help. Then reply to your teammates…") inside its thought. A sentence the agent was given is
+// not something it thought: drop sentences of the reply that appear word for word in its prompt.
+const norm = s => String(s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+export function dropEcho(text, prompt) {
+  const t = String(text ?? ""), p = norm(prompt);
+  if (!t.trim() || p.length < 25) return t.trim();
+  // split keeping each separator, so line breaks (and "EUREKA:" lines) survive untouched
+  const parts = t.trim().split(/((?<=[.!?])\s+)/);
+  let out = "", dropped = false;
+  for (let i = 0; i < parts.length; i += 2) {
+    const n = norm(parts[i]);
+    if (n.length >= 25 && p.includes(n)) { dropped = true; continue; }
+    out += parts[i] + (parts[i + 1] ?? "");
+  }
+  return dropped ? out.trim() : t.trim();
+}
+
+// Seen live (CI 46034445149): "(I used all my tool steps this round without writing a reply.)".
+// When the step budget runs out, ask once more with no tools offered, so the turn still ends in words.
+export const WRAP_UP = "You have used all your tool steps. Give your final answer now in plain English, " +
+  "based on what your tools returned. Do not call or describe any tool.";
+
 export async function runAgent(agent, userMessage, tools, opts = {}) {
   const { maxSteps = 8, resume = null } = opts;
   const ctx = opts.ctx || {
@@ -157,17 +180,28 @@ export async function runAgent(agent, userMessage, tools, opts = {}) {
       }
     }
     if (!reply.tool_calls?.length) {                         // final answer
-      lattice.record("answer", { agent: ctx.agent, runId: opts.runId, text: reply.content ?? "" });
-      return reply.content;
+      const answer = dropEcho(reply.content, userMessage) || String(reply.content ?? "");
+      lattice.record("answer", { agent: ctx.agent, runId: opts.runId, text: answer });
+      return answer;
     }
-    if (typeof reply.content === "string" && reply.content.trim())
-      lattice.record("thought", { agent: ctx.agent, runId: opts.runId, text: reply.content });
+    const thought = typeof reply.content === "string" ? dropEcho(reply.content, userMessage) : "";
+    if (thought) lattice.record("thought", { agent: ctx.agent, runId: opts.runId, text: thought });
 
     messages.push(reply);
     emit(opts.runId, "agent.message", { agent: ctx.agent, calls: reply.tool_calls.length });
     const paused = await runCalls(agent, reply.tool_calls, available, messages, ctx, { ...opts, maxSteps });
     if (paused) return paused;
   }
+  try {
+    messages.push({ role: "user", content: WRAP_UP });
+    const last = await chatRoute(messages, [], { mode: agent.mode || "chat", model: agent.model || "" });
+    splitReasoning(last);
+    const words = !last?.tool_calls?.length && typeof last?.content === "string" ? dropEcho(last.content, userMessage) : "";
+    if (words) {
+      lattice.record("answer", { agent: ctx.agent, runId: opts.runId, text: words });
+      return words;
+    }
+  } catch (e) { lattice.record("error", { agent: ctx.agent, runId: opts.runId, text: `wrap-up call failed: ${e.message}` }); }
   return "Reached max tool steps without a final answer.";
 }
 

@@ -66,7 +66,7 @@ function parseArtifacts(stdout) {
   return rows;
 }
 
-export function createSwarmExecutor({ tools, runAgent, executorId, privateKeyPem, defaultRepository = "", defaultBranch = "", maxConcurrency = 4, now = () => Date.now() }) {
+export function createSwarmExecutor({ tools, runAgent, executorId, privateKeyPem, defaultRepository = "", defaultBranch = "", maxConcurrency = 4, now = () => Date.now(), workspaceLifecycle = null }) {
   if (!Array.isArray(tools) || typeof runAgent !== "function") throw new TypeError("tools and runAgent are required");
   if (typeof executorId !== "string" || !executorId.trim()) throw new TypeError("executorId is required");
   if (typeof privateKeyPem !== "string" || !privateKeyPem.includes("BEGIN PRIVATE KEY")) throw new TypeError("Ed25519 private key is required");
@@ -88,6 +88,16 @@ export function createSwarmExecutor({ tools, runAgent, executorId, privateKeyPem
     const startedAt = new Date(now()).toISOString();
     const runId = randomUUID();
     const workspaceAgent = safeWorkspaceId(tenant, jobId);
+    if (workspaceLifecycle) {
+      try {
+        workspaceLifecycle.begin({ tenant, jobId, role, runId, workspaceAgent });
+      } catch (error) {
+        if (error?.name === "WorkspaceConflictError") {
+          return { status: 409, body: { error: error.message, retryable: false } };
+        }
+        return { status: 503, body: { error: "workspace lifecycle store unavailable; no specialist work was started", retryable: true } };
+      }
+    }
     const captured = [];
     const allowed = tools.filter(tool => ALLOWED_TOOLS.has(tool.name));
     const wrappedTools = allowed.map(tool => ({
@@ -180,12 +190,26 @@ export function createSwarmExecutor({ tools, runAgent, executorId, privateKeyPem
           : report.decision === "approve" && report.checks.every(check => check.passed);
     const status = roleReady && !runtimeError ? "succeeded" : "failed";
     const completedAt = new Date(now()).toISOString();
+    const lifecycleStatus = signal?.aborted ? "cancelled" : status === "succeeded" ? "completed" : "failed";
     const unsigned = {
-      schema: "grokbot.swarm-evidence/v1", job_id: jobId, role, executor: executorId,
-      run_id: runId, status, started_at: startedAt, completed_at: completedAt,
+      schema: "grokbot.swarm-evidence/v1", job_id: jobId, tenant_digest: sha(tenant),
+      role, executor: executorId, run_id: runId, status, lifecycle_state: lifecycleStatus,
+      started_at: startedAt, completed_at: completedAt,
       answer_digest: sha(answerText), tool_results: toolResults, report
     };
     const evidence_signature = sign(null, Buffer.from(canonicalJson(unsigned)), privateKey).toString("base64");
+    if (workspaceLifecycle) {
+      try {
+        workspaceLifecycle.finish({
+          tenant, jobId, status: lifecycleStatus, evidence: unsigned, evidenceSignature: evidence_signature
+        });
+      } catch (error) {
+        return {
+          status: 503,
+          body: { error: "signed evidence could not be durably stored; workspace retained for recovery", retryable: true }
+        };
+      }
+    }
     return { status: status === "succeeded" ? 200 : 422, body: { evidence: unsigned, evidence_signature } };
     } finally {
       activeExecutions -= 1;

@@ -85,6 +85,13 @@ NOT_A_FINDING.push(
   /^(ensuring|making sure|having|testing|being able to|allowing|giving)\b[^.]{0,200}\b(is|are)\s+(crucial|essential|important|key|vital|critical|foundational|fundamental|necessary)\b/i,
   /\b(is|are)\s+(a|an)\s+(very\s+|really\s+)?(powerful|great|useful|valuable|excellent|ideal|good)\s+(tool|starting point|resource|approach|way|feature)\b/i,
 );
+// CI 49715915986: "It seems we don't have…" (a guess), "It's important to ensure…" (a judgement),
+// "Running the commands … will ensure that our system is robust" (an expected result, not a seen one)
+NOT_A_FINDING.push(
+  /^it('?s|\s+is)\s+(important|crucial|essential|critical|necessary|vital|key|worth)\b/i,
+  /^it\s+(seems|appears|looks|might|may|could)\b/i,
+  /^(by\s+)?[a-z]+ing\b[^.]{0,200}\b(will|would)\s+(ensure|confirm|show|reveal|prove|verify|guarantee)\b/i,
+);
 // A eureka that only says back the owner's mission ("Every agent and spawned agent has its own node…")
 // teaches nothing: most of its content words come straight from the mission text.
 const STOP = new Set("that this with have from they their there them then than will would could should what when which while into onto your ours also only just very more most such each every been being were does".split(" "));

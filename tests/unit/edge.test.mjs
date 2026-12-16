@@ -2239,3 +2239,17 @@ test("netguard: a made-up bare host name is refused with a hint to search for a 
   await assert.rejects(N.assertPublicUrl("http://public-mcp-server/mcp"), /private address.*made it up.*web\.search/);
   if (saved !== undefined) process.env.WEB_ALLOW_PRIVATE = saved;
 });
+
+// ================= round 40: CI 49715915986 — guesses, 'it's important', expected results =================
+test("eureka board: 'It seems…', 'It's important to…' and 'Doing X will ensure…' are not findings", async () => {
+  const D = await import("../../src/agents/dialogue.js");
+  for (const s of [
+    "It seems we don't have a default research environment set up.",
+    "It's important to ensure that the test file we create is indeed larger than the maximum allowed size.",
+    "Running the commands to create agents with different naming conventions and configurations will ensure that our system is robust and can handle different input scenarios effectively.",
+  ]) assert.equal(D.isFinding(s), false, s);
+  for (const s of [
+    "env.state returned no environments, so no research environment exists until one is created.",
+    "Its upload limit is 10 MB, and env.record refused a 12 MB entry with a size error.",
+  ]) assert.equal(D.isFinding(s), true, s);
+});

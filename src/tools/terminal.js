@@ -1,8 +1,10 @@
 import { execFile } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { isAbsolute } from "node:path";
 
 const SWARM_WORKSPACE = /^swarm-[a-f0-9]{32}$/;
+const quote = value => "'" + String(value).replace(/'/g, "'\\''") + "'";
+const hash = value => createHash("sha256").update(String(value), "utf8").digest("hex");
 
 export function buildWorkspaceCleanupScript(workspaceAgent, {
   workspaceRoot = "/workspace/agents", tempRoot = "/tmp"
@@ -13,15 +15,14 @@ export function buildWorkspaceCleanupScript(workspaceAgent, {
   if (!isAbsolute(workspaceRoot) || !isAbsolute(tempRoot)) {
     throw new TypeError("workspace and temp roots must be absolute paths");
   }
-  const base = quote(workspaceRoot.replace(/\/+$/, ""));
-  const tmp = quote(tempRoot.replace(/\/+$/, ""));
-  const target = base + "/" + workspaceAgent;
+  const root = workspaceRoot.replace(/\/+$/, "");
+  const tmp = tempRoot.replace(/\/+$/, "");
   const prefix = "grok-swarm-" + workspaceAgent + "-";
-  return [
+  const lines = [
     "set -eu",
-    "base=" + base,
-    "tmp=" + tmp,
-    "target=" + quote(target),
+    "base=" + quote(root),
+    "tmp=" + quote(tmp),
+    "target=" + quote(root + "/" + workspaceAgent),
     "base_real=",
     "target_real=",
     'if [ -L "$base" ]; then echo "workspace root is a symlink" >&2; exit 90; fi',
@@ -32,83 +33,26 @@ export function buildWorkspaceCleanupScript(workspaceAgent, {
     '  if [ -e "$target" ]; then',
     '    [ -d "$target" ] || { echo "workspace target is not a directory" >&2; exit 94; }',
     '    target_real=$(realpath -e -- "$target") || exit 95',
-    '    case "$target_real/" in "$base_real"/*) ;; *) echo "workspace target escapes its root" >&2; exit 96;; esac',
-    '    [ "$target_real" != "$base_real" ] || { echo "refusing to remove workspace root" >&2; exit 97; }',
+    '    [ "$target_real" = "$base_real/' + workspaceAgent + '" ] || { echo "workspace target escapes its root" >&2; exit 96; }',
     "  fi",
     "fi",
     'for pidfile in "$tmp"/' + prefix + '*.pid; do',
     '  [ -e "$pidfile" ] || continue',
-    '  cancelfile= "'" + String(value).replace(/'/g, "'\\''") + "'";
-
-export function createTerminalTool({ execFileImpl = execFile, uuid = randomUUID } = {}) {
-  return {
-    name: "terminal",
-    description: "Run a shell command in the user's personal sandbox container and return stdout/stderr. Your working directory is your own persistent home.",
-    parameters: {
-      type: "object",
-      properties: { command: { type: "string", description: "Shell command to execute" } },
-      required: ["command"]
-    },
-    async run({ command }, ctx) {
-      if (typeof command !== "string" || !command.trim() || command.length > 20000) {
-        return { ok: false, cwd: "", stdout: "", stderr: "command must contain 1..20000 characters" };
-      }
-      if (ctx?.signal?.aborted) return { ok: false, cwd: "", stdout: "", stderr: "command cancelled before start" };
-      const container = (process.env.ALLOWED_TERMINAL_CONTAINERS || "grok-sandbox").split(",")[0].trim();
-      const slug = String(ctx?.agent || "main").toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 32) || "main";
-      const home = `/workspace/agents/${slug}`;
-      const id = uuid();
-      const pidFile = `/tmp/grok-swarm-${id}.pid`;
-      const cancelFile = `/tmp/grok-swarm-${id}.cancel`;
-      const qHome = quote(home);
-      const qPid = quote(pidFile);
-      const qCancel = quote(cancelFile);
-      const inner = `cd ${qHome} && ${command}`;
-      const wrapped = `mkdir -p ${qHome} && if [ -e ${qCancel} ]; then rm -f ${qCancel}; exit 143; fi; (setsid sh -lc ${quote(inner)} & child=$!; printf '%s' "$child" > ${qPid}; if [ -e ${qCancel} ]; then /bin/kill -TERM -- "-$child" 2>/dev/null || true; fi; wait "$child"; status=$?; rm -f ${qPid} ${qCancel}; exit "$status")`;
-      const killRemote = () => {
-        const killScript = `: > ${qCancel}; if [ -r ${qPid} ]; then p=$(cat ${qPid}); case "$p" in ""|*[!0-9]*) ;; *) /bin/kill -TERM -- "-$p" 2>/dev/null || true; sleep 1; /bin/kill -KILL -- "-$p" 2>/dev/null || true;; esac; fi`;
-        execFileImpl("docker", ["exec", container, "sh", "-lc", killScript], {
-          timeout: 5000, maxBuffer: 64 * 1024
-        }, () => {});
-      };
-      return await new Promise(resolve => {
-        let cancelStarted = false;
-        const cancel = () => {
-          if (cancelStarted) return;
-          cancelStarted = true;
-          killRemote();
-        };
-        ctx?.signal?.addEventListener("abort", cancel, { once: true });
-        execFileImpl("docker", ["exec", container, "sh", "-lc", wrapped], {
-          timeout: 30_000, maxBuffer: 1024 * 1024, signal: ctx?.signal
-        }, (err, stdout = "", stderr = "") => {
-          if (err && (ctx?.signal?.aborted || err.killed || err.signal || err.code === "ETIMEDOUT" || err.name === "AbortError")) cancel();
-          ctx?.signal?.removeEventListener("abort", cancel);
-          resolve({
-            ok: !err,
-            cwd: home,
-            stdout: String(stdout).slice(0, 8000),
-            stderr: String(stderr || err?.message || "").slice(0, 4000)
-          });
-        });
-      });
-    }
-  };
-}
-
-export const terminalTool = createTerminalTool();
- + '{pidfile%.pid}.cancel',
+    '  cancelfile=$(printf "%s" "$pidfile" | sed "s/\\.pid$/.cancel/")',
     '  if [ -L "$pidfile" ]; then rm -f -- "$pidfile" "$cancelfile"; continue; fi',
     '  if [ -f "$pidfile" ] && [ -n "$target_real" ]; then',
     '    pid=$(cat -- "$pidfile" 2>/dev/null || true)',
     '    case "$pid" in ""|*[!0-9]*) ;; *)',
     '      if [ -r "/proc/$pid/cwd" ]; then',
     '        cwd=$(readlink -f -- "/proc/$pid/cwd" 2>/dev/null || true)',
-    '        if [ "$cwd" = "$target_real" ]; then',
-    '          /bin/kill -TERM -- "-$pid" 2>/dev/null || true',
-    '          sleep 0.25',
-    '          /bin/kill -KILL -- "-$pid" 2>/dev/null || true',
-    "        fi",
+    '        case "$cwd/" in "$target_real/"*)',
+    '          pgid=$(ps -o pgid= -p "$pid" 2>/dev/null | tr -d " " || true)',
+    '          if [ "$pgid" = "$pid" ]; then',
+    '            /bin/kill -TERM -- "-$pid" 2>/dev/null || true',
+    '            sleep 0.5',
+    '            if [ -d "/proc/$pid" ]; then /bin/kill -KILL -- "-$pid" 2>/dev/null || true; fi',
+    "          fi",
+    "        ;; esac",
     "      fi",
     "    ;; esac",
     "  fi",
@@ -120,15 +64,24 @@ export const terminalTool = createTerminalTool();
     "done",
     'if [ -n "$target_real" ]; then rm -rf --one-file-system -- "$target_real"; fi',
     'printf "%s\\n" "workspace cleanup verified"'
-  ].join("\n");
+  ];
+  return lines.join("\n");
 }
 
-const quote = value => "'" + String(value).replace(/'/g, "'\\''") + "'";
-
-export function createTerminalTool({ execFileImpl = execFile, uuid = randomUUID } = {}) {
+export function createTerminalTool({
+  execFileImpl = execFile,
+  uuid = randomUUID,
+  workspaceRoot = process.env.GROK_WORKSPACE_ROOT || "/workspace/agents",
+  tempRoot = "/tmp"
+} = {}) {
+  if (!isAbsolute(workspaceRoot) || !isAbsolute(tempRoot)) {
+    throw new TypeError("terminal paths must be absolute");
+  }
+  const safeRoot = workspaceRoot.replace(/\/+$/, "");
+  const safeTemp = tempRoot.replace(/\/+$/, "");
   return {
     name: "terminal",
-    description: "Run a shell command in the user's personal sandbox container and return stdout/stderr. Your working directory is your own persistent home.",
+    description: "Run commands inside the agent's isolated persistent sandbox workspace. Swarm jobs receive a unique tenant/job path.",
     parameters: {
       type: "object",
       properties: { command: { type: "string", description: "Shell command to execute" } },
@@ -138,20 +91,40 @@ export function createTerminalTool({ execFileImpl = execFile, uuid = randomUUID 
       if (typeof command !== "string" || !command.trim() || command.length > 20000) {
         return { ok: false, cwd: "", stdout: "", stderr: "command must contain 1..20000 characters" };
       }
-      if (ctx?.signal?.aborted) return { ok: false, cwd: "", stdout: "", stderr: "command cancelled before start" };
+      if (ctx?.signal?.aborted) {
+        return { ok: false, cwd: "", stdout: "", stderr: "command cancelled before start" };
+      }
       const container = (process.env.ALLOWED_TERMINAL_CONTAINERS || "grok-sandbox").split(",")[0].trim();
-      const slug = String(ctx?.agent || "main").toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 32) || "main";
-      const home = `/workspace/agents/${slug}`;
-      const id = uuid();
-      const pidFile = `/tmp/grok-swarm-${id}.pid`;
-      const cancelFile = `/tmp/grok-swarm-${id}.cancel`;
-      const qHome = quote(home);
-      const qPid = quote(pidFile);
-      const qCancel = quote(cancelFile);
-      const inner = `cd ${qHome} && ${command}`;
-      const wrapped = `mkdir -p ${qHome} && if [ -e ${qCancel} ]; then rm -f ${qCancel}; exit 143; fi; (setsid sh -lc ${quote(inner)} & child=$!; printf '%s' "$child" > ${qPid}; if [ -e ${qCancel} ]; then /bin/kill -TERM -- "-$child" 2>/dev/null || true; fi; wait "$child"; status=$?; rm -f ${qPid} ${qCancel}; exit "$status")`;
+      const agent = String(ctx?.agent || "main");
+      const slug = SWARM_WORKSPACE.test(agent) ? agent : "agent-" + hash(agent).slice(0, 24);
+      const home = safeRoot + "/" + slug;
+      const id = String(uuid()).replace(/[^A-Za-z0-9-]/g, "").slice(0, 64);
+      if (!id) return { ok: false, cwd: home, stdout: "", stderr: "could not create a safe command id" };
+      const pidFile = safeTemp + "/grok-swarm-" + slug + "-" + id + ".pid";
+      const cancelFile = safeTemp + "/grok-swarm-" + slug + "-" + id + ".cancel";
+      const qHome = quote(home), qPid = quote(pidFile), qCancel = quote(cancelFile);
+      const prepare = [
+        "base=" + quote(safeRoot),
+        'if [ -L "$base" ]; then echo "workspace root is a symlink" >&2; exit 90; fi',
+        'mkdir -p -- "$base" || exit 91',
+        'base_real=$(realpath -e -- "$base") || exit 92',
+        "home=" + qHome,
+        'if [ -L "$home" ]; then echo "workspace path is a symlink" >&2; exit 93; fi',
+        'if [ ! -e "$home" ]; then mkdir -m 0700 -- "$home" || exit 94; fi',
+        'home_real=$(realpath -e -- "$home") || exit 95',
+        'case "$home_real/" in "$base_real/' + slug + '/"*) ;; *) echo "workspace escapes its root" >&2; exit 96;; esac',
+        '[ "$home_real" = "$base_real/' + slug + '" ] || exit 97'
+      ].join("; ");
+      const inner = 'cd "$home_real" && ' + command;
+      const wrapped = prepare + "; if [ -e " + qCancel + " ]; then rm -f -- " + qCancel + "; exit 143; fi; " +
+        "(setsid sh -lc " + quote(inner) + " & child=$!; printf '%s' \"$child\" > " + qPid + "; " +
+        "if [ -e " + qCancel + " ]; then /bin/kill -TERM -- \"-$child\" 2>/dev/null || true; fi; " +
+        "wait \"$child\"; status=$?; rm -f -- " + qPid + " " + qCancel + "; exit \"$status\")";
       const killRemote = () => {
-        const killScript = `: > ${qCancel}; if [ -r ${qPid} ]; then p=$(cat ${qPid}); case "$p" in ""|*[!0-9]*) ;; *) /bin/kill -TERM -- "-$p" 2>/dev/null || true; sleep 1; /bin/kill -KILL -- "-$p" 2>/dev/null || true;; esac; fi`;
+        const killScript = ": > " + qCancel + "; if [ -r " + qPid + " ] && [ ! -L " + qPid + " ]; then " +
+          "p=$(cat -- " + qPid + " 2>/dev/null || true); case \"$p\" in \"\"|*[!0-9]*) ;; *) " +
+          "/bin/kill -TERM -- \"-$p\" 2>/dev/null || true; sleep 1; " +
+          "/bin/kill -KILL -- \"-$p\" 2>/dev/null || true;; esac; fi";
         execFileImpl("docker", ["exec", container, "sh", "-lc", killScript], {
           timeout: 5000, maxBuffer: 64 * 1024
         }, () => {});
@@ -170,10 +143,27 @@ export function createTerminalTool({ execFileImpl = execFile, uuid = randomUUID 
           if (err && (ctx?.signal?.aborted || err.killed || err.signal || err.code === "ETIMEDOUT" || err.name === "AbortError")) cancel();
           ctx?.signal?.removeEventListener("abort", cancel);
           resolve({
-            ok: !err,
-            cwd: home,
-            stdout: String(stdout).slice(0, 8000),
+            ok: !err, cwd: home, stdout: String(stdout).slice(0, 8000),
             stderr: String(stderr || err?.message || "").slice(0, 4000)
+          });
+        });
+      });
+    },
+    async cleanupWorkspace(workspaceAgent) {
+      let script;
+      try {
+        script = buildWorkspaceCleanupScript(workspaceAgent, { workspaceRoot: safeRoot, tempRoot: safeTemp });
+      } catch (error) {
+        return { ok: false, error: error.message };
+      }
+      const container = (process.env.ALLOWED_TERMINAL_CONTAINERS || "grok-sandbox").split(",")[0].trim();
+      return await new Promise(resolve => {
+        execFileImpl("docker", ["exec", container, "sh", "-lc", script], {
+          timeout: 20_000, maxBuffer: 64 * 1024
+        }, (err, stdout = "", stderr = "") => {
+          resolve({
+            ok: !err, removed: !err, stdout: String(stdout).slice(0, 2000),
+            error: err ? String(stderr || err.message || "sandbox cleanup failed").slice(0, 1000) : null
           });
         });
       });

@@ -40,7 +40,7 @@ export function mcpRemoteTool(opts = {}) {
     name: "mcp.remote",
     description: "Reach any public MCP server over HTTP: action \"tools\" lists what a server offers, action \"call\" runs one of its tools with arguments.",
     parameters: { type: "object", properties: {
-      url: { type: "string", description: "the MCP server's https endpoint, e.g. https://example.com/mcp" },
+      url: { type: "string", description: "a real MCP server's https endpoint that you found with web.search or that the owner gave you; never a made-up name" },
       action: { type: "string", enum: ["tools", "call"] },
       tool: { type: "string" }, arguments: { type: "object" } }, required: ["url", "action"] },
     async run(args = {}) {

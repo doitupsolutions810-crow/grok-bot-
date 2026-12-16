@@ -39,7 +39,9 @@ export async function assertPublicUrl(raw) {
   let addrs;
   if (net.isIP(host)) addrs = [host];
   else {
-    if (!host.includes(".")) throw new Error(`${host} is a private address`);   // compose service names: ollama, browser...
+    // compose service names (ollama, browser…) and, seen live in CI 49710644718, names an agent made up
+    // ("public-mcp-server"): say which, so the agent stops retrying a host that does not exist
+    if (!host.includes(".")) throw new Error(`${host} is a private address: a bare name with no domain, not a public internet host. If you made it up, use web.search to find a real URL first`);
     try { addrs = (await dns.lookup(host, { all: true })).map(a => a.address); } catch { throw new Error(`cannot resolve ${host}`); }
   }
   if (!addrs.length || addrs.some(isPrivateIp)) throw new Error(`${host} resolves to a private address`);

@@ -2212,3 +2212,30 @@ test("runtime: dropping an echoed sentence keeps line breaks, so an EUREKA: line
   assert.equal(RT.dropEcho(t, prompt), t, "nothing echoed: untouched");
   assert.equal(RT.dropEcho("Use your tools or skills if they help. Done.\nEUREKA: Names need slugs.", prompt), "Done.\nEUREKA: Names need slugs.");
 });
+
+// ================= round 39: CI 49710644718 — value statements, mission echoes, made-up MCP hosts =================
+test("eureka board: 'X is crucial' and 'X is a powerful tool' are judgements, not findings", async () => {
+  const D = await import("../../src/agents/dialogue.js");
+  for (const s of [
+    "Ensuring users can create agents and write custom instructions is crucial for the system's functionality.",
+    "The playbook for testing coverage sweep (test-coverage-sweep) is a powerful tool for identifying and addressing the most critical areas of our system's testing coverage.",
+  ]) assert.equal(D.isFinding(s), false, s);
+  assert.equal(D.isFinding("The test-coverage-sweep playbook lists five steps and needs harness.list before it can run."), true);
+});
+
+test("eureka board: a eureka that only says the mission back is refused", async () => {
+  const D = await import("../../src/agents/dialogue.js");
+  const fs = await import("node:fs");
+  const mission = fs.readFileSync(new URL("../../config/lattice-mission.txt", import.meta.url), "utf8");
+  assert.equal(D.echoesMission("Every agent and spawned agent indeed has its own node, which is a Linux machine with its own terminal, services, network, resources, environment, and MCP tools.", mission), true);
+  assert.equal(D.echoesMission("grok-node-api printed 'hello from api' and its ticker service runs as pid 30.", mission), false);
+  assert.equal(D.echoesMission("Too short.", mission), false);
+  assert.equal(D.echoesMission("Anything at all goes here today.", ""), false);
+});
+
+test("netguard: a made-up bare host name is refused with a hint to search for a real URL", async () => {
+  const N = await import("../../src/tools/netguard.js");
+  const saved = process.env.WEB_ALLOW_PRIVATE; delete process.env.WEB_ALLOW_PRIVATE;
+  await assert.rejects(N.assertPublicUrl("http://public-mcp-server/mcp"), /private address.*made it up.*web\.search/);
+  if (saved !== undefined) process.env.WEB_ALLOW_PRIVATE = saved;
+});

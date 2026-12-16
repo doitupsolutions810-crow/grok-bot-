@@ -79,6 +79,22 @@ const NOT_A_FINDING = [
   // "We should also explore the edge case where…": a proposal, not something found
   /^(we|the team|you)\s+(should|could|might|must|need to)\s+(also\s+)?(explore|test|look|investigate|try|check|consider|examine|run|start|focus|prioriti[sz]e|remember|verify|ensure|document|write|create|use|add|include|review|confirm)\b/i,
 ];
+// CI 49710644718: "Ensuring users can create agents … is crucial", "X is a powerful tool for …":
+// a judgement of value or importance, not something the agent learned
+NOT_A_FINDING.push(
+  /^(ensuring|making sure|having|testing|being able to|allowing|giving)\b[^.]{0,200}\b(is|are)\s+(crucial|essential|important|key|vital|critical|foundational|fundamental|necessary)\b/i,
+  /\b(is|are)\s+(a|an)\s+(very\s+|really\s+)?(powerful|great|useful|valuable|excellent|ideal|good)\s+(tool|starting point|resource|approach|way|feature)\b/i,
+);
+// A eureka that only says back the owner's mission ("Every agent and spawned agent has its own node…")
+// teaches nothing: most of its content words come straight from the mission text.
+const STOP = new Set("that this with have from they their there them then than will would could should what when which while into onto your ours also only just very more most such each every been being were does".split(" "));
+const content = s => (String(s).toLowerCase().match(/[a-z]{4,}/g) || []).filter(w => !STOP.has(w));
+export function echoesMission(t, missionText) {
+  const w = content(t), M = new Set(content(missionText));
+  if (w.length < 5 || !M.size) return false;
+  return w.filter(x => M.has(x)).length / w.length >= 0.8;
+}
+
 export function isFinding(t) {
   const s = String(t || "").trim();
   if (s.length < 20 || /\?\s*$/.test(s)) return false;
@@ -121,6 +137,8 @@ export function findingOnly(text) {
 export function addKnowledge(agent, text, runId = "") {
   const t = clean(findingOnly(text), 1000);
   if (!t || !isFinding(t)) return null;
+  let m = ""; try { m = lattice.mission?.() || ""; } catch { /* no mission file: nothing to echo */ }
+  if (echoesMission(t, m)) return null;
   // the same insight twice is one insight, and so is the same insight reworded
   if (db.prepare("SELECT 1 FROM knowledge WHERE lower(text)=lower(?)").get(t)) return null;
   const recent = db.prepare("SELECT text FROM knowledge ORDER BY id DESC LIMIT 60").all();

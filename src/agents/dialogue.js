@@ -41,8 +41,18 @@ const name = s => clean(s, 64).toLowerCase() || "unknown";
 // "EUREKA: EUREKA: EUREKA: …" (CI 45864257264) is one EUREKA
 export const destutter = s => String(s ?? "").replace(/\bEUREKA:(\s*EUREKA:)+/gi, "EUREKA:");
 
+// Seen live (CI 49719329222): grok-scout's answer began "edge-critic: EUREKA: …", a line written as a
+// teammate. A leading speaker label (a hyphenated agent id, or human/user/assistant/system) that is not
+// the sender's own is dropped, so the message reads as the sender's own words.
+export function dropSpeakerLabel(text, from = "") {
+  const t = String(text ?? "");
+  const m = /^\s*(?:\*\*)?([a-z][a-z0-9]*(?:-[a-z0-9]+)+|human|user|assistant|system)(?:\*\*)?\s*:\s+/i.exec(t);
+  if (!m) return t;
+  return t.slice(m[0].length);
+}
+
 export function post({ from, to = "*", kind = "note", text, runId = "" } = {}) {
-  const body = clean(destutter(text));
+  const body = clean(destutter(dropSpeakerLabel(text, from)));
   if (!body) throw new Error("text required");
   if (!KINDS.includes(kind)) throw new Error(`kind must be one of ${KINDS.join(", ")}`);
   const info = db.prepare("INSERT INTO dialogue (ts, run_id, from_agent, to_agent, kind, text) VALUES (datetime('now'),?,?,?,?,?)")
@@ -92,6 +102,24 @@ NOT_A_FINDING.push(
   /^it\s+(seems|appears|looks|might|may|could)\b/i,
   /^(by\s+)?[a-z]+ing\b[^.]{0,200}\b(will|would)\s+(ensure|confirm|show|reveal|prove|verify|guarantee)\b/i,
 );
+// CI 49719329222: "A common edge case in testing systems is…" is textbook knowledge, not a discovery here
+NOT_A_FINDING.push(/^(a|one|another)\s+(common|typical|classic|frequent|well-known|often overlooked|standard)\b/i);
+
+// CI 49719329222: edge-critic filed "The `node.exec` command is not available…" without ever calling it
+// (the Lattice shows only a nudge). A claim that a tool is missing stands only if that agent's own call
+// to it recently failed.
+const MISSING = /\b(not available|unavailable|not accessible|not installed|not supported|does not exist|doesn't exist|is missing|cannot be (used|found|called))\b/i;
+export function untriedToolClaim(text, agent, recentEvents = null) {
+  const t = String(text ?? "");
+  if (!MISSING.test(t)) return false;
+  const tools = [...t.matchAll(/`?\b([a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+)\b`?/gi)].map(m => m[1].toLowerCase());
+  if (!tools.length) return false;
+  let evs = recentEvents;
+  if (!evs) { try { evs = lattice.events({ agent: name(agent), kind: "tool_call,tool_result", limit: 300 }); } catch { evs = []; } }
+  const tried = evs.filter(e => e.agent === name(agent)).map(e => `${e.text} ${e.data?.tool || ""}`.toLowerCase());
+  return !tools.some(tool => tried.some(x => x.includes(tool)));
+}
+
 // A eureka that only says back the owner's mission ("Every agent and spawned agent has its own node…")
 // teaches nothing: most of its content words come straight from the mission text.
 const STOP = new Set("that this with have from they their there them then than will would could should what when which while into onto your ours also only just very more most such each every been being were does".split(" "));
@@ -146,6 +174,7 @@ export function addKnowledge(agent, text, runId = "") {
   if (!t || !isFinding(t)) return null;
   let m = ""; try { m = lattice.mission?.() || ""; } catch { /* no mission file: nothing to echo */ }
   if (echoesMission(t, m)) return null;
+  if (untriedToolClaim(t, agent)) return null;
   // the same insight twice is one insight, and so is the same insight reworded
   if (db.prepare("SELECT 1 FROM knowledge WHERE lower(text)=lower(?)").get(t)) return null;
   const recent = db.prepare("SELECT text FROM knowledge ORDER BY id DESC LIMIT 60").all();

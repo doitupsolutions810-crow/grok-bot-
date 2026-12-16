@@ -2273,3 +2273,27 @@ test("council: a speaker addressing itself by name loses the vocative, teammates
   assert.equal(D.dropSelfAddress("Edge Critic, please run it.", me), "Edge Critic, please run it.");
   assert.equal(D.dropSelfAddress("I asked Grok Main, and it agreed.", me), "I asked Grok Main, and it agreed.");
 });
+
+// ================= round 42: CI 49719329222 — untried 'not available' claims, textbook eurekas, borrowed speaker labels =================
+test("eureka board: 'tool X is not available' stands only if that agent actually tried X", async () => {
+  const D = await import("../../src/agents/dialogue.js");
+  const claimText = "The `node.exec` command is not available in my current environment, indicating I need to use the MCP tooling.";
+  assert.equal(D.untriedToolClaim(claimText, "edge-critic", [{ agent: "edge-critic", kind: "thought", text: "(nudged: described node.exec without calling it)" }].filter(e => e.kind !== "thought")), true, "never called: refused");
+  assert.equal(D.untriedToolClaim(claimText, "edge-critic", [{ agent: "edge-critic", kind: "tool_result", text: "node.exec: error: AGENT_NODES is off", data: { tool: "node.exec" } }]), false, "tried and failed: stands");
+  assert.equal(D.untriedToolClaim(claimText, "edge-critic", [{ agent: "grok-main", kind: "tool_result", text: "node.exec: error: x" }]), true, "a teammate's try doesn't count");
+  assert.equal(D.untriedToolClaim("Uploads over 10 MB are refused with a 413.", "edge-critic", []), false, "no missing-tool claim");
+});
+
+test("eureka board: textbook lines ('A common edge case in testing systems is…') are not findings", async () => {
+  const D = await import("../../src/agents/dialogue.js");
+  assert.equal(D.isFinding("A common edge case in testing systems is handling cases where a test case exceeds the maximum allowed runtime."), false);
+  assert.equal(D.isFinding("A test that sleeps 400 seconds is killed at 300 seconds with exit code 124."), true);
+});
+
+test("dialogue: a message that opens with a teammate's label ('edge-critic: …') is stored as the sender's own words", async () => {
+  const D = await import("../../src/agents/dialogue.js");
+  assert.equal(D.dropSpeakerLabel("edge-critic: EUREKA: Uploads over 10 MB fail."), "EUREKA: Uploads over 10 MB fail.");
+  assert.equal(D.dropSpeakerLabel("**grok-main**: I ran it."), "I ran it.");
+  assert.equal(D.dropSpeakerLabel("Note: the run passed."), "Note: the run passed.", "an ordinary word is not a speaker");
+  assert.equal(D.dropSpeakerLabel("EUREKA: x"), "EUREKA: x");
+});

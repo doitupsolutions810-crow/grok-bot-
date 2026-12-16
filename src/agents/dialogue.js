@@ -105,6 +105,19 @@ NOT_A_FINDING.push(
 // CI 49719329222: "A common edge case in testing systems is…" is textbook knowledge, not a discovery here
 NOT_A_FINDING.push(/^(a|one|another)\s+(common|typical|classic|frequent|well-known|often overlooked|standard)\b/i);
 
+// CI 49728824492: "X will not only validate our resilience…", "Simulating failures will provide us with
+// valuable insights…", "Installing Python is a robust solution", "Testing A and B are both critical
+// areas", "The environment is ready for testing", "The team has identified the need to…", "We should
+// also leverage…", "The next edge case to test should be…": predictions, opinions, statuses and plans
+NOT_A_FINDING.push(
+  /\b(will|would)\s+(not only\s+)?(help|allow|enable|provide|give|offer|validate|ensure|improve|strengthen|lay|foster|optimi[sz]e|serve as)\b/i,
+  /\b(is|are)\s+(both\s+)?(a\s+|an\s+)?(very\s+)?(viable|robust|good|reasonable|sound|solid|practical|effective|critical|essential|important|key|vital|great)\s+(solution|option|approach|fix|way|areas?|edge cases?|aspects?|parts?|step|foundation)s?\b/i,
+  /^the\s+(environment|system|node|setup|stack|team)\s+is\s+(now\s+)?(ready|set up|prepared|in place)\b/i,
+  /^the team (has|have)\s+(identified|recogni[sz]ed|acknowledged|noted|understood)\s+(the\s+)?(need|importance|value)\b/i,
+  /^(we|the team|you)\s+(should|could|might|must|need to|ought to)\b/i,
+  /^the next\b[^.]{0,80}\b(should|could|must|will|ought to)\b/i,
+);
+
 // CI 49719329222: edge-critic filed "The `node.exec` command is not available…" without ever calling it
 // (the Lattice shows only a nudge). A claim that a tool is missing stands only if that agent's own call
 // to it recently failed.

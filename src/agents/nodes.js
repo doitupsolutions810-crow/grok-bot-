@@ -148,6 +148,12 @@ export async function execIn(docker, name, command, { timeoutMs = 30_000, workdi
   return { ok: code === 0, exitCode: code, timedOut: code === 137, stdout: stdout.slice(0, 8000), stderr: stderr.slice(0, 4000) };
 }
 
+// CI 49724063364: grok-main found "the `sudo` command is not available on the node" and stalled. Agents
+// are root on their own node, so a leading sudo (with its plain flags) is dropped at each command start.
+export function rootCommand(command) {
+  return String(command ?? "").replace(/(^|&&|\|\||;|\||\n|\$\(|`)(\s*)sudo((?:\s+-[a-zA-Z]+)*)\s+(?=\S)/g, "$1$2");
+}
+
 const SVC = /^[a-z0-9][a-z0-9_.-]{0,31}$/;
 const q = s => `'${String(s).replace(/'/g, `'\\''`)}'`;     // POSIX single-quote
 
@@ -204,7 +210,7 @@ export function nodeTools(getDocker, findAgentFn) {
   return [
     {
       name: "node.exec",
-      description: "Run a shell command on YOUR OWN node (a private Linux machine: your own filesystem, processes, env, network and resource limits). Teammates have their own nodes.",
+      description: "Run a shell command on YOUR OWN node (a private Linux machine: your own filesystem, processes, env, network and resource limits). Teammates have their own nodes. You are root there, so sudo is never needed. The default image is plain Ubuntu without python3: install what you need first with `apt-get update && apt-get install -y python3`.",
       parameters: { type: "object", properties: { command: { type: "string" }, timeoutSec: { type: "number" } }, required: ["command"] },
       async run({ command, timeoutSec } = {}, ctx) {
         const g = guard(); if (g) return g;
@@ -213,7 +219,7 @@ export function nodeTools(getDocker, findAgentFn) {
         const { agent, key } = who(ctx);
         const { name } = await ensureNode(getDocker(), agent, { key, ephemeral: !!ctx?.nodeKey });
         const t = Math.min(Math.max(1, Number(timeoutSec) || 30), 600) * 1000;
-        return { node: name, ...(await execIn(getDocker(), name, command, { timeoutMs: t })) };
+        return { node: name, ...(await execIn(getDocker(), name, rootCommand(command), { timeoutMs: t })) };
       }
     },
     {

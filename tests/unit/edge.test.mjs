@@ -2297,3 +2297,33 @@ test("dialogue: a message that opens with a teammate's label ('edge-critic: …'
   assert.equal(D.dropSpeakerLabel("Note: the run passed."), "Note: the run passed.", "an ordinary word is not a speaker");
   assert.equal(D.dropSpeakerLabel("EUREKA: x"), "EUREKA: x");
 });
+
+// ================= round 43: CI 49724063364 / 49728824492 — opinions, predictions, plans; sudo on root nodes =================
+test("eureka board: predictions, opinions, statuses and plans seen live are not findings", async () => {
+  const D = await import("../../src/agents/dialogue.js");
+  for (const s of [
+    "Testing with network partitions will not only validate our resilience but also our ability to handle failures gracefully.",
+    "Simulating failures on our own nodes will provide us with valuable insights into how our system behaves under stress.",
+    "Installing Python using `apt` is a robust solution to the current issue.",
+    "The use of `node.exec` to install Python using `apt` is a viable solution to the current issue.",
+    "Testing network partitions and very large datasets are both critical areas to cover.",
+    "The environment is ready for testing.",
+    "The team has identified the need to continue even longer, more robust testing against even more edge cases.",
+    "We should also leverage our own nodes to write and run code that solves our own problems.",
+    "The next edge case to test should be related to handling extremely large input data.",
+  ]) assert.equal(D.isFinding(s), false, s);
+  for (const s of [
+    "The default node image has no python3; `python3 --version` exits 127.",
+    "A 12 MB upload is refused with HTTP 413 before it reaches the agent.",
+    "node.exec runs as root, so apt-get install works without sudo.",
+  ]) assert.equal(D.isFinding(s), true, s);
+});
+
+test("agent nodes: sudo is dropped because agents are root on their own node", async () => {
+  const N = await import("../../src/agents/nodes.js");
+  assert.equal(N.rootCommand("sudo apt-get install -y python3"), "apt-get install -y python3");
+  assert.equal(N.rootCommand("apt-get update && sudo -E apt-get install -y python3"), "apt-get update && apt-get install -y python3");
+  assert.equal(N.rootCommand("echo pseudo sudoers"), "echo pseudo sudoers", "words containing sudo stay");
+  assert.equal(N.rootCommand("ls; sudo  ls /root"), "ls; ls /root");
+  assert.equal(N.rootCommand("sudo"), "sudo", "a bare sudo is left for the shell to report");
+});

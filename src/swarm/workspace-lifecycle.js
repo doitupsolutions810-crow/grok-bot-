@@ -2,7 +2,7 @@ import Database from "better-sqlite3";
 import {
   createHash, createPrivateKey, createPublicKey, randomUUID, sign, verify
 } from "node:crypto";
-import { chmodSync, existsSync, lstatSync, mkdirSync } from "node:fs";
+import { chmodSync, closeSync, constants as fsConstants, lstatSync, mkdirSync, openSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { canonicalJson } from "./executor.js";
 
@@ -51,16 +51,52 @@ export class WorkspaceLifecycle {
 
     const parent = dirname(this.dbPath);
     mkdirSync(parent, { recursive: true, mode: 0o700 });
-    if (lstatSync(parent).isSymbolicLink()) throw new Error("workspace lifecycle database directory may not be a symlink");
-    if (existsSync(this.dbPath) && lstatSync(this.dbPath).isSymbolicLink()) {
-      throw new Error("workspace lifecycle database may not be a symlink");
+    for (let current = parent; ; current = dirname(current)) {
+      const info = lstatSync(current);
+      if (info.isSymbolicLink() || !info.isDirectory()) {
+        throw new Error("workspace lifecycle database path may not contain symlinks or non-directories");
+      }
+      if (current === dirname(current)) break;
+    }
+
+    // Set a private process umask before SQLite can create WAL/SHM sidecars.
+    // Pre-create the database itself with O_EXCL + O_NOFOLLOW so there is no
+    // permissive file window between sqlite open and a later chmod.
+    process.umask(0o077);
+    const createFlags = fsConstants.O_CREAT | fsConstants.O_EXCL | fsConstants.O_RDWR
+      | (fsConstants.O_NOFOLLOW || 0) | (fsConstants.O_CLOEXEC || 0);
+    let fd;
+    try {
+      fd = openSync(this.dbPath, createFlags, 0o600);
+    } catch (error) {
+      if (error?.code !== "EEXIST") throw error;
+      const existing = lstatSync(this.dbPath);
+      if (existing.isSymbolicLink() || !existing.isFile() || existing.nlink !== 1) {
+        throw new Error("workspace lifecycle database must be a regular single-link file");
+      }
+      if (typeof process.getuid === "function" && existing.uid !== process.getuid()) {
+        throw new Error("workspace lifecycle database must be owned by the service process");
+      }
+      chmodSync(this.dbPath, 0o600);
+    }
+    if (fd !== undefined) {
+      try {
+        const created = lstatSync(this.dbPath);
+        if (!created.isFile() || created.isSymbolicLink() || created.nlink !== 1
+            || (typeof process.getuid === "function" && created.uid !== process.getuid())
+            || (created.mode & 0o777) !== 0o600) {
+          throw new Error("workspace lifecycle database was not created as a private single-link file");
+        }
+      } finally {
+        closeSync(fd);
+      }
     }
     this.db = new Database(this.dbPath);
     this.db.pragma("journal_mode = WAL");
     this.db.pragma("synchronous = FULL");
     this.db.pragma("foreign_keys = ON");
     this.db.pragma("busy_timeout = 5000");
-    try { chmodSync(this.dbPath, 0o600); } catch { /* persistent volume policy may override mode bits */ }
+    chmodSync(this.dbPath, 0o600);
     this.ensureSchema();
     this.heartbeat();
   }

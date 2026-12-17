@@ -1,10 +1,9 @@
 import { execFile } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { isAbsolute } from "node:path";
 
 const SWARM_WORKSPACE = /^swarm-[a-f0-9]{32}$/;
 const quote = value => "'" + String(value).replace(/'/g, "'\\''") + "'";
-const hash = value => createHash("sha256").update(String(value), "utf8").digest("hex");
 
 export function buildWorkspaceCleanupScript(workspaceAgent, {
   workspaceRoot = "/workspace/agents", tempRoot = "/tmp"
@@ -96,7 +95,7 @@ export function createTerminalTool({
       }
       const container = (process.env.ALLOWED_TERMINAL_CONTAINERS || "grok-sandbox").split(",")[0].trim();
       const agent = String(ctx?.agent || "main");
-      const slug = SWARM_WORKSPACE.test(agent) ? agent : "agent-" + hash(agent).slice(0, 24);
+      const slug = SWARM_WORKSPACE.test(agent) ? agent : agent.toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 32) || "main";
       const home = safeRoot + "/" + slug;
       const id = String(uuid()).replace(/[^A-Za-z0-9-]/g, "").slice(0, 64);
       if (!id) return { ok: false, cwd: home, stdout: "", stderr: "could not create a safe command id" };

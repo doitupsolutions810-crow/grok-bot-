@@ -131,7 +131,7 @@ test("rejects unsigned, tampered, wrong-run and wrong-role evidence without chan
   const item = evidence({ tenant, jobId, role: "coder", runId });
   assert.throws(() => store.finish({
     tenant, jobId, status: "completed", evidence: item, evidenceSignature: "A".repeat(88)
-  }), /verification/);
+  }), /malformed|verification/);
   const badRun = { ...item, run_id: randomUUID() };
   assert.throws(() => store.finish({
     tenant, jobId, status: "completed", evidence: badRun, evidenceSignature: signEvidence(badRun)
@@ -207,10 +207,13 @@ test("two cleanup workers cannot claim the same workspace lease concurrently", t
 
 test("startup recovery signs interrupted work as failed but does not auto-accept or delete it", t => {
   let now = 1_800_000_000_000;
-  const oldInstance = makeStore({ now: () => now, instanceId: "instance-old-owner" });
-  const newInstance = makeStore({ now: () => now, instanceId: "instance-recovery" });
-  t.after(() => { oldInstance.close(); newInstance.close(); });
-  const { store: oldStore } = oldInstance, { store: newStore } = newInstance;
+  const root = mkdtempSync(join(tmpdir(), "grok-workspace-recovery-"));
+  const dbPath = join(root, "state", "workspaces.sqlite3");
+  const options = { dbPath, now: () => now, retentionMs: 1000, cleanupLeaseMs: 10_000,
+    staleInstanceMs: 30_000, executorId, privateKeyPem };
+  const oldStore = new WorkspaceLifecycle({ ...options, instanceId: "instance-old-owner" });
+  const newStore = new WorkspaceLifecycle({ ...options, instanceId: "instance-recovery" });
+  t.after(() => { oldStore.close(); newStore.close(); rmSync(root, { recursive: true, force: true }); });
   const tenant = "tenant-restart", jobId = "job-restart", runId = randomUUID();
   const workspaceAgent = workspaceId();
   oldStore.begin({ tenant, jobId, role: "tester", runId, workspaceAgent });
@@ -228,15 +231,19 @@ test("startup recovery signs interrupted work as failed but does not auto-accept
 
 test("a live instance heartbeat prevents another instance from recovering its active job", t => {
   let now = 1_800_000_000_000;
-  const owner = makeStore({ now: () => now, instanceId: "instance-live-owner" });
-  const observer = makeStore({ now: () => now, instanceId: "instance-observer" });
-  t.after(() => { owner.close(); observer.close(); });
-  owner.store.begin({ tenant: "tenant-live", jobId: "job-live", role: "debugger", runId: randomUUID(), workspaceAgent: workspaceId() });
+  const root = mkdtempSync(join(tmpdir(), "grok-workspace-heartbeat-"));
+  const dbPath = join(root, "state", "workspaces.sqlite3");
+  const options = { dbPath, now: () => now, retentionMs: 1000, cleanupLeaseMs: 10_000,
+    staleInstanceMs: 30_000, executorId, privateKeyPem };
+  const owner = new WorkspaceLifecycle({ ...options, instanceId: "instance-live-owner" });
+  const observer = new WorkspaceLifecycle({ ...options, instanceId: "instance-observer" });
+  t.after(() => { owner.close(); observer.close(); rmSync(root, { recursive: true, force: true }); });
+  owner.begin({ tenant: "tenant-live", jobId: "job-live", role: "debugger", runId: randomUUID(), workspaceAgent: workspaceId() });
   now += 10_000;
-  owner.store.heartbeat();
+  owner.heartbeat();
   now += 25_000;
-  assert.equal(observer.store.recoverInterrupted().recovered, 0);
-  assert.equal(observer.store.get({ tenant: "tenant-live", jobId: "job-live" }).status, "active");
+  assert.equal(observer.recoverInterrupted().recovered, 0);
+  assert.equal(observer.get({ tenant: "tenant-live", jobId: "job-live" }).status, "active");
 });
 
 test("executor registers unique workspace, persists signed evidence and rejects job reuse", async t => {

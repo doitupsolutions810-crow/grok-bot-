@@ -218,7 +218,19 @@ export function unbackedSuccess(text, agent, recentEvents = null) {
   if (!DONE.test(String(text ?? ""))) return false;
   let evs = recentEvents;
   if (!evs) { try { evs = lattice.events({ agent: name(agent), kind: "tool_result", limit: 300 }); } catch { evs = []; } }
-  return !evs.some(e => e.agent === name(agent) && e.kind === "tool_result" && e.data?.ok !== false && !/:\s*error:/i.test(e.text || ""));
+  return !evs.some(e => e.agent === name(agent) && e.kind === "tool_result" && e.data?.ok !== false &&
+    !/:\s*error:/i.test(e.text || "") && ACTS.test(String(e.data?.tool || String(e.text || "").split(":")[0])));
+}
+// CI 50148366178: grok-main said "I have run commands in the user's sandbox container…" when its calls were
+// mind.think, mcp.remote and team.knowledge. Thinking, reading the board or listing skills does nothing in
+// the system, so only a tool that acts can back a claim that something was run, built or created.
+const ACTS = /^(terminal|node\.(exec|service|mcp)|harness\.propose|web\.|github\.|browser|mcp\.|env\.record|rag\.|files?\.|image|task\.|team\.spawn|agent\.)/i;
+// A message that claims work its author never did is still posted (it's their turn), but the Lattice notes
+// it, so a reader following the agent sees the claim was not backed by any call.
+export function flagUnbacked(text, agent, runId = "") {
+  if (!unbackedSuccess(text, agent)) return false;
+  try { lattice.record("thought", { agent: name(agent), runId, text: "(unverified: this message claims work, but no tool call of this agent that acts has succeeded)" }); } catch { /* lattice optional */ }
+  return true;
 }
 
 // A eureka that only says back the owner's mission ("Every agent and spawned agent has its own node…")
@@ -337,7 +349,7 @@ export function dialogueTools() {
         kind: { type: "string", enum: ["note", "ask", "answer", "eureka"] } }, required: ["text"] },
       async run({ text, to = "*", kind = "note" } = {}, ctx) {
         if (kind === "human") kind = "note";
-        try { return { ok: true, id: post({ from: ctx?.agent || "agent", to, kind, text, runId: ctx?.run?.runId }) }; }
+        try { const id = post({ from: ctx?.agent || "agent", to, kind, text, runId: ctx?.run?.runId }); flagUnbacked(text, ctx?.agent || "agent", ctx?.run?.runId); return { ok: true, id }; }
         catch (e) { return { error: e.message }; }
       }
     },
@@ -417,6 +429,7 @@ export async function council({ topic, agents, rounds = 1, runAgent, tools, getA
       text = dropSelfAddress(ownTurn(text, roster), a);
       if (/^Reached max tool steps/.test(text)) text = "(I used all my tool steps this round without writing a reply.)";
       post({ from: a.id, kind: "note", text: text || "(no reply)", runId });
+      flagUnbacked(text, a.id, runId);
     }
   }
   return { runId, dialogue: feed({ runId, limit: 200 }), eurekas: knowledge({ limit: 10 }) };

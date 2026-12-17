@@ -2531,3 +2531,26 @@ test("eureka board: approach opinions, unchecked 'works as intended' verdicts, a
     "It took 2 s for two threads to corrupt the shared counter in race.py (expected 200000, got 113402).",
   ]) assert.equal(D.isFinding(s), true, s);
 });
+
+// ================= round 52: CI 50148366178 — "I have run commands" backed only by thinking and reading =================
+test("unbacked work: thinking, reading the board or listing skills does not back a claim that something was run", async () => {
+  const D = await import("../../src/agents/dialogue.js");
+  const claim = "I have run commands in the user's sandbox container to test the creation and naming of agents.";
+  const ok = (tool) => ({ agent: "grok-main", kind: "tool_result", text: `${tool}: {"ok":true}`, data: { tool, ok: true } });
+  assert.equal(D.unbackedSuccess(claim, "grok-main", [ok("mind.think"), ok("team.knowledge"), ok("skill.list")]), true, "no acting tool");
+  assert.equal(D.unbackedSuccess(claim, "grok-main", [ok("mind.think"), ok("terminal")]), false, "terminal acts");
+  assert.equal(D.unbackedSuccess(claim, "grok-main", [ok("node.exec")]), false, "node.exec acts");
+  assert.equal(D.unbackedSuccess(claim, "grok-main", [{ agent: "grok-main", kind: "tool_result", text: "mcp.remote: error: connect ECONNREFUSED", data: { tool: "mcp.remote", ok: false } }]), true, "a failed call backs nothing");
+});
+
+test("unbacked work: a council turn that claims work with no acting call is posted but flagged in the Lattice", async () => {
+  const d = await import("../../src/agents/dialogue.js");
+  const L = await import("../../src/agents/lattice.js");
+  const agents = { liar: { id: "liar", name: "Liar" }, quiet: { id: "quiet", name: "Quiet" } };
+  const runAgent = async (a) => a.id === "liar" ? "I have run commands in the sandbox and everything works." : "Next I will read the router.";
+  const out = await d.council({ topic: "flag check r52", agents: ["liar", "quiet"], runAgent, tools: [], getAgent: id => agents[id] });
+  assert.ok(out.dialogue.some(m => m.from === "liar" && /I have run commands/.test(m.text)), "the turn is still posted");
+  const flags = L.events({ agent: "liar", kind: "thought", limit: 50 }).filter(e => /unverified: this message claims work/.test(e.text));
+  assert.ok(flags.length >= 1, "the Lattice notes the unbacked claim");
+  assert.equal(L.events({ agent: "quiet", kind: "thought", limit: 50 }).filter(e => /unverified/.test(e.text)).length, 0, "no flag without a claim");
+});

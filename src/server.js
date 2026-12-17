@@ -150,7 +150,7 @@ async function main() {
       return res.status(400).json({ error: "jobId, workerId, and claimToken are required" });
     }
     if (!swarmExecutor) return res.status(503).json({ error: "signed specialist executor is not configured" });
-    const coordinatorUrl = (process.env.SWARM_COORDINATOR_URL || "").replace(/\\/+$/, "");
+    const coordinatorUrl = (process.env.SWARM_COORDINATOR_URL || "").replace(/\/+$/, "");
     const coordinatorToken = String(req.headers["x-swarm-coordinator-token"] || "");
     if (!coordinatorUrl || coordinatorToken.length < 32 || coordinatorToken.length > 512) {
       return res.status(503).json({ error: "coordinator claim-validation bridge is not configured" });

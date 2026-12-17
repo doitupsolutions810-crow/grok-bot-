@@ -36,8 +36,9 @@ test("Swarm workspace identifiers map exactly to one per-job directory and marke
   assert.equal(result.cwd, "/workspace/agents/" + swarmId);
   assert.ok(calls[0][4].includes("grok-swarm-" + swarmId + "-swarm-command-1.pid"));
   assert.ok(calls[0][4].includes('useradd --uid "$uid" --gid "$uid"'));
-  assert.ok(calls[0][4].includes('chown "$uid:$uid" "$home_real"'));
+  assert.ok(calls[0][4].includes('chown "$uid:$uid" -- "$home_real"'));
   assert.ok(calls[0][4].includes("chmod 0700"));
+  assert.ok(calls[0][4].includes('chmod 1777 -- "$base_real"'));
   assert.ok(calls[0][4].includes("runuser -u 'swarm-" + swarmId.slice("swarm-".length) + "'"));
   assert.ok(calls[0][4].includes('HOME="$home_real"'));
   const parsed = spawnSync("sh", ["-n", "-c", calls[0][4]], { encoding: "utf8" });
@@ -129,6 +130,7 @@ test("cleanup script scopes PID and cancellation markers to one job and refuses 
   assert.ok(script.includes("grok-swarm-" + swarmId + "-*.cancel"));
   assert.ok(script.includes("pkill -KILL -u \"$owner_uid\""));
   assert.ok(script.includes("pgrep -u \"$owner_uid\""));
+  assert.ok(script.includes('runuser -u "$owner_name" -- rm -rf'));
   assert.ok(script.includes('userdel "$owner_name"'));
   assert.ok(script.includes('groupdel "$owner_name"'));
   assert.ok(script.includes('[ -L "$base" ]'));

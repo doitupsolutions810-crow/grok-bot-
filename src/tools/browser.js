@@ -4,13 +4,31 @@ import { chromium } from "playwright";
 // profile (browser_profile volume) — logins and cookies survive restarts and
 // are shared between bots. We reuse the existing context/pages rather than
 // creating new ones, so sessions stay warm.
+export function browserCDPEndpoint(value = process.env.BROWSER_WS || "http://browser:3000") {
+  const raw = String(value || "").trim();
+  if (!raw) throw new TypeError("BROWSER_WS must be configured");
+  const url = new URL(raw);
+  if (url.protocol === "ws:" && (url.pathname === "" || url.pathname === "/") && !url.search) {
+    url.protocol = "http:";
+    return url.toString().replace(/\\/$/, "");
+  }
+  if (url.protocol === "wss:" && (url.pathname === "" || url.pathname === "/") && !url.search) {
+    url.protocol = "https:";
+    return url.toString().replace(/\\/$/, "");
+  }
+  if (![ "http:", "https:", "ws:", "wss:" ].includes(url.protocol)) {
+    throw new TypeError("BROWSER_WS must be an HTTP(S) CDP base or full WebSocket endpoint");
+  }
+  return raw;
+}
+
 async function connectCDP() {
-  const ws = process.env.BROWSER_WS || "ws://browser:3000";
+  const endpoint = browserCDPEndpoint();
   let lastErr;
   // 3 attempts: a cold/restarting browser container must not fail the boot
   // self-test (or a live tool call) on a transient refusal.
   for (let attempt = 0; attempt < 3; attempt++) {
-    try { return await chromium.connectOverCDP(ws); }
+    try { return await chromium.connectOverCDP(endpoint); }
     catch (e) {
       lastErr = e;
       if (attempt < 2) await new Promise(r => setTimeout(r, 1000));

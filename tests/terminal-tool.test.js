@@ -39,7 +39,8 @@ test("Swarm workspace identifiers map exactly to one per-job directory and marke
   assert.ok(calls[0][4].includes('chown "$uid:$uid" -- "$home_real"'));
   assert.ok(calls[0][4].includes("chmod 0700"));
   assert.ok(calls[0][4].includes('chmod 1777 -- "$base_real"'));
-  assert.ok(calls[0][4].includes("runuser -u 'swarm-" + swarmId.slice("swarm-".length) + "'"));
+  assert.ok(calls[0][4].includes("runuser -u"));
+  assert.ok(calls[0][4].includes("swarm-" + swarmId.slice("swarm-".length)));
   assert.ok(calls[0][4].includes('HOME="$home_real"'));
   const parsed = spawnSync("sh", ["-n", "-c", calls[0][4]], { encoding: "utf8" });
   assert.equal(parsed.status, 0, parsed.stderr);

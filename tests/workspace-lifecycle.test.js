@@ -224,6 +224,7 @@ test("startup recovery signs interrupted work as failed but does not auto-accept
   assert.equal(record.status, "failed");
   assert.equal(record.acceptedAt, null);
   assert.equal(record.evidence.report.interrupted, true);
+  assert.match(record.evidenceDigest, /^sha256:[a-f0-9]{64}$/);
   const signatureValid = verify(null, Buffer.from(canonicalJson(record.evidence)), publicKey, Buffer.from(record.evidenceSignature, "base64"));
   assert.equal(signatureValid, true);
   assert.deepEqual(newStore.claimExpired(), []);

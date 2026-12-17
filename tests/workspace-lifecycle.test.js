@@ -155,10 +155,15 @@ test("cleanup failures, disk-full and interrupted deletion are retryable without
 
 test("two cleanup workers cannot claim the same workspace lease concurrently", t => {
   let now = 1_800_000_000_000;
-  const fixtureA = makeStore({ now: () => now, retentionMs: 0, instanceId: "instance-worker-a" });
-  const fixtureB = makeStore({ now: () => now, retentionMs: 0, instanceId: "instance-worker-b" });
-  t.after(() => { fixtureA.close(); fixtureB.close(); });
-  const { store: a } = fixtureA, { store: b } = fixtureB;
+  const root = mkdtempSync(join(tmpdir(), "grok-workspace-lifecycle-race-"));
+  const dbPath = join(root, "state", "workspaces.sqlite3");
+  const options = {
+    dbPath, retentionMs: 0, cleanupLeaseMs: 10_000, staleInstanceMs: 30_000,
+    now: () => now, executorId, privateKeyPem
+  };
+  const a = new WorkspaceLifecycle({ ...options, instanceId: "instance-worker-a" });
+  const b = new WorkspaceLifecycle({ ...options, instanceId: "instance-worker-b" });
+  t.after(() => { a.close(); b.close(); rmSync(root, { recursive: true, force: true }); });
   const run = beginAndFinish(a, "tenant-race", "job-race");
   a.acknowledge({
     tenant: "tenant-race", jobId: "job-race",

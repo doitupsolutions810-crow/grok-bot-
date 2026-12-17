@@ -67,7 +67,7 @@ async function runCalls(agent, calls, available, messages, ctx, opts) {
       return { pendingApproval: id };
     }
     const result = await execTool(available, name, args, ctx, opts.runId);
-    messages.push({ role: "tool", tool_call_id: call?.id, content: JSON.stringify(result) });
+    messages.push({ role: "tool", tool_call_id: call?.id, content: toolContent(name, result) });
   }
   return null;
 }
@@ -216,6 +216,18 @@ export async function runAgent(agent, userMessage, tools, opts = {}) {
   return "Reached max tool steps without a final answer.";
 }
 
+// CI 49940250757: after an apt-get install, three agents replied "It looks like you are trying to install
+// several packages…", reading their own tool output as a person's message. Label the output as the
+// agent's own call and keep only the head and tail of a long stdout/stderr (apt prints hundreds of lines).
+const clip = (v, n = 1500) => typeof v === "string" && v.length > n * 2
+  ? `${v.slice(0, n)}\n…[${v.length - n * 2} characters of output cut]…\n${v.slice(-n)}` : v;
+export function toolContent(name, result) {
+  let r = result;
+  if (r && typeof r === "object" && !Array.isArray(r)) r = { ...r, ...(r.stdout !== undefined && { stdout: clip(r.stdout) }), ...(r.stderr !== undefined && { stderr: clip(r.stderr) }) };
+  let body; try { body = JSON.stringify(r); } catch { body = String(r); }
+  return `Output of your own ${name || "tool"} call (machine output, not a message from a person; report what it shows to your teammates):\n${body ?? "null"}`;
+}
+
 // Resume a thread paused by Auto Review. approve=false tells the agent the human said no,
 // so it can adapt instead of the thread silently dying.
 export async function resumeHeld(held, tools, approve) {
@@ -225,7 +237,7 @@ export async function resumeHeld(held, tools, approve) {
   const result = approve
     ? await execTool(available, name, parseArgs(call), ctx, ctx?.run?.runId)
     : { error: "rejected by human reviewer (Auto Review). Do not retry this call; choose a safer approach or explain." };
-  messages.push({ role: "tool", tool_call_id: call?.id, content: JSON.stringify(result) });
+  messages.push({ role: "tool", tool_call_id: call?.id, content: toolContent(name, result) });
   const paused = await runCalls(agent, rest, available, messages, ctx, { runId: ctx?.run?.runId, maxSteps: held.maxSteps });
   if (paused) return paused;
   return runAgent(agent, "", available, { resume: messages, ctx, runId: ctx?.run?.runId, maxSteps: held.maxSteps || 8 });

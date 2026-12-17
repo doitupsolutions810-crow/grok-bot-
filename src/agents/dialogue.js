@@ -129,6 +129,15 @@ NOT_A_FINDING.push(
   /\b(is|are)\s+(a|an)\s+(crucial|essential|important|key|vital|critical|necessary|big|first|good|great)\s+step\b/i,
 );
 
+// CI 49940250757: "…might be a good candidate for testing" (a hedge), "The team.knowledge tool did not
+// return any relevant edge cases…" (an empty search, not a finding), "Given this, let's consider…" (a plan)
+NOT_A_FINDING.push(
+  /\b(might|may|could|would)\s+be\s+(a|an)\s+(good|great|strong|ideal|likely|possible|promising)\s+(candidate|choice|option|place|area|target|starting point)\b/i,
+  /\b(tool|search|query|lookup)\s+did\s+not\s+return\s+(any|anything)\b/i,
+  /^(given|based on)\s+(this|that|these|the above)\b/i,
+  /^it\s+looks\s+like\s+you\s+(are|were)\b/i,
+);
+
 // CI 49719329222: edge-critic filed "The `node.exec` command is not available…" without ever calling it
 // (the Lattice shows only a nudge). A claim that a tool is missing stands only if that agent's own call
 // to it recently failed.

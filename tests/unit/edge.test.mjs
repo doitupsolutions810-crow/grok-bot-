@@ -2350,3 +2350,27 @@ test("council: an agent's own name used as a trailing vocative is removed ('What
   assert.equal(D.dropSelfAddress("What do you think, Edge Critic?", me), "What do you think, Edge Critic?", "a teammate's name stays");
   assert.equal(D.dropSelfAddress("Grok Main, I think uploads matter.", me), "I think uploads matter.");
 });
+
+// ================= round 45: CI 49940250757 — tool output read as a person; hedges and empty searches =================
+test("runtime: tool output is labelled as the agent's own call and long stdout keeps only head and tail", async () => {
+  const R = await import("../../src/agents/runtime.js");
+  const apt = "Get:1 http://archive.ubuntu.com noble InRelease\n".repeat(400) + "Setting up curl (8.5.0) ...\n";
+  const out = R.toolContent("node.exec", { ok: true, exitCode: 0, stdout: apt, stderr: "" });
+  assert.match(out, /^Output of your own node\.exec call \(machine output, not a message from a person/);
+  assert.ok(out.length < 4000, `clipped (${out.length})`);
+  assert.match(out, /characters of output cut/);
+  assert.match(out, /Setting up curl/, "the tail (the result) survives");
+  assert.match(R.toolContent("web.search", { results: [] }), /\{"results":\[\]\}$/);
+  assert.match(R.toolContent("x", null), /null$/);
+});
+
+test("eureka board: hedges, empty searches and 'Given this, let's' are not findings", async () => {
+  const D = await import("../../src/agents/dialogue.js");
+  for (const s of [
+    "The team's previous discussions indicate that the integration with the external API might be a good candidate for testing, as it often exposes the most vulnerabilities due to its dependency on external services.",
+    "The team.knowledge tool did not return any relevant edge cases or vulnerabilities related to rate limits or unexpected errors in the API integration.",
+    "Given this, let's consider testing the edge case related to handling unexpected errors.",
+    "It looks like you are trying to install several packages related to OpenSSL on an Ubuntu system.",
+  ]) assert.equal(D.isFinding(s), false, s);
+  assert.equal(D.findingOnly("EUREKA: The node image has no curl, so `curl` exits 127. Given this, let's install it."), "The node image has no curl, so `curl` exits 127.");
+});

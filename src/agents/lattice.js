@@ -212,6 +212,8 @@ export function stopSession() { session.stop = true; return sessionStatus(); }
 
 // The most interesting moments: discoveries first, then the richest agent messages and
 // thoughts, then the code they ran on their own nodes.
+let highlightFilter = null;   // set by dialogue.js: text -> cleaned finding text, or null to drop
+export function setHighlightFilter(fn) { highlightFilter = typeof fn === "function" ? fn : null; }
 export function highlights({ runIds, limit = 10 } = {}) {
   const set = runIds?.length ? new Set(runIds) : null;
   const pool = ring.filter(e => (!set || set.has(e.runId) || e.kind === "eureka") && e.agent && e.agent !== "human" && e.agent !== "lattice");
@@ -219,6 +221,12 @@ export function highlights({ runIds, limit = 10 } = {}) {
     (e.kind === "tool_call" && /^node\./.test(e.text) ? 150 : 0) + (/EUREKA:/i.test(e.text) ? 500 : 0) + Math.min(e.text.length, 800) / 4;
   const seen = new Set();
   return pool.filter(e => ["eureka", "say", "reasoning", "thought", "tool_call", "answer"].includes(e.kind))
+    .map(e => {
+      if (!highlightFilter || !["say", "thought", "answer", "eureka"].includes(e.kind)) return e;
+      const t = highlightFilter(e.text);
+      return t ? (t === e.text ? e : { ...e, text: t }) : null;
+    })
+    .filter(Boolean)
     .sort((a, b) => score(b) - score(a))
     .filter(e => { const k = e.text.slice(0, 120).toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; })
     .slice(0, Math.min(Math.max(1, Number(limit) || 10), 100));

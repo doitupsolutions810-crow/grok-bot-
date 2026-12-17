@@ -170,6 +170,19 @@ NOT_A_FINDING.push(
   /\bwe\s+(should|need\s+to|must|ought\s+to)\b/i,
 );
 
+// CI 50142291753 (round 49 run): the board kept "The 'incident-triage' playbook seems particularly relevant
+// for our edge case testing…" (an opinion read off a skill description), and the session highlights led
+// with "Ensuring that each agent has its own isolated environment will not only aid…", "Creating a tool…
+// will streamline our process and ensure consistency…" (forecasts) and "It's also important to test with…"
+// (advice). None of them reports something an agent observed.
+NOT_A_FINDING.push(
+  /\b(seems?|appears?|looks?|sounds?)\s+(to\s+be\s+)?(particularly\s+|especially\s+|very\s+|quite\s+|highly\s+|most\s+)?(relevant|promising|useful|helpful|suitable|appropriate|applicable|ideal|like\s+a\s+good)\b/i,
+  /\bwill\s+not\s+only\b/i,
+  /\bwill\s+(streamline|aid|expedite|facilitate|support|boost|enhance|increase|reduce|simplify|speed\s+up|make\s+(it|our|the))\b/i,
+  /^(it'?s|it\s+is)\s+(also\s+)?(important|essential|crucial|vital|critical|necessary|worth|wise|a\s+good\s+idea|key)\b/i,
+  /\baligns?\s+(well\s+)?with\s+our\s+(goal|mission|objective|aim)\b/i,
+);
+
 // CI 49719329222: edge-critic filed "The `node.exec` command is not available…" without ever calling it
 // (the Lattice shows only a nudge). A claim that a tool is missing stands only if that agent's own call
 // to it recently failed.
@@ -396,3 +409,14 @@ export async function council({ topic, agents, rounds = 1, runAgent, tools, getA
   }
   return { runId, dialogue: feed({ runId, limit: 200 }), eurekas: knowledge({ limit: 10 }) };
 }
+
+// Session highlights are what the owner reads first. A message, answer or thought shows there only when
+// at least one of its sentences (or EUREKA lines) is a finding; plans, forecasts and mission echoes stay
+// in the full Lattice log. Repeated sentences inside one message are shown once.
+export function highlightText(text) {
+  const parts = String(text ?? "").replace(/\bEUREKA:\s*/gi, "\n").split(/\n+|(?<=[.!])\s+(?=[A-Z])/).map(x => x.trim()).filter(Boolean);
+  const seen = new Set(), kept = [];
+  for (const p of parts) { const k = p.toLowerCase(); if (seen.has(k)) continue; seen.add(k); if (isFinding(p)) kept.push(p); }
+  return kept.length ? kept.join(" ") : null;
+}
+lattice.setHighlightFilter?.(highlightText);

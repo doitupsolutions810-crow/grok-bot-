@@ -2477,3 +2477,37 @@ test("council: a timed-out turn is retried once on a short prompt before it is g
   const out2 = await d.council({ topic: "timeouts 2", agents: ["a", "b"], runAgent: async (a, p, t, o) => { calls.push(o.maxSteps); if (a.id === "a") throw new Error("Request timed out."); return "ok then"; }, tools: [], getAgent: id => agents[id] });
   assert.match(out2.dialogue.find(m => m.from === "a").text, /could not take my turn.*timed out/);
 });
+
+// ================= round 50: CI 50142291753 — opinions and forecasts on the board and in session highlights =================
+test("eureka board: 'seems relevant' opinions, 'will not only/streamline' forecasts and 'it is important to' advice are not findings", async () => {
+  const D = await import("../../src/agents/dialogue.js");
+  for (const s of [
+    "The 'incident-triage' playbook seems particularly relevant for our edge case testing, as it covers the steps of reproducing, assessing, stabilizing, and writing a postmortem.",
+    "Ensuring that each agent has its own isolated environment will not only aid in testing and debugging but also in isolating issues.",
+    "Creating a tool to automate the creation and testing of agents will streamline our process and ensure consistency across all agents.",
+    "It's also important to test with a variety of data types, including binary data like images or videos.",
+    "This approach aligns well with our goal of robust edge case handling across the stack.",
+  ]) assert.equal(D.isFinding(s), false, s);
+  for (const s of [
+    "The 'incident-triage' playbook has four steps: reproduce, assess, stabilize and write a postmortem.",
+    "POST /api/agents with a 300-character name returns 400, and a 64-character name returns 201.",
+    "It took 38 s for apt-get to install python3 on the node.",
+  ]) assert.equal(D.isFinding(s), true, s);
+});
+
+test("lattice highlights: plans, forecasts and repeated EUREKA lines are filtered out; the finding inside a message is kept", async () => {
+  const D = await import("../../src/agents/dialogue.js");
+  const lattice = await import("../../src/agents/lattice.js");
+  assert.equal(D.highlightText("EUREKA: Creating a tool will streamline our process. EUREKA: Creating a tool will streamline our process."), null);
+  assert.equal(D.highlightText("Let's first test the creation of an agent. Next, I will propose a new tool."), null);
+  assert.equal(D.highlightText("I ran it. EUREKA: The node has no curl, so `curl --version` exits 127. EUREKA: The node has no curl, so `curl --version` exits 127."),
+    "The node has no curl, so `curl --version` exits 127.");
+  lattice.reset();
+  lattice.record("say", { agent: "a", runId: "r50", text: "EUREKA: Every agent will have its own isolated environment, which will allow for more controlled testing. Let's start." });
+  lattice.record("say", { agent: "b", runId: "r50", text: "Let's begin by testing the creation of an agent. EUREKA: GET /api/agents returned 4 agents in 12 ms." });
+  lattice.record("tool_call", { agent: "b", runId: "r50", text: "node.exec" });
+  const h = lattice.highlights({ runIds: ["r50"] });
+  assert.ok(!h.some(e => e.agent === "a"), "a message with no finding is dropped");
+  assert.equal(h.find(e => e.agent === "b" && e.kind === "say").text, "GET /api/agents returned 4 agents in 12 ms.");
+  assert.ok(h.some(e => e.kind === "tool_call"), "tool calls are untouched");
+});

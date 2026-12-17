@@ -139,16 +139,16 @@ export function createTerminalTool({
         "username=" + quote(workspaceUser),
         'if getent passwd "$username" >/dev/null 2>&1; then',
         '  [ "$(id -u "$username")" = "$uid" ] || { echo "workspace UID identity mismatch" >&2; exit 98; }',
-        "else",
+        'else',
         '  if getent passwd "$uid" >/dev/null 2>&1; then echo "workspace UID collision" >&2; exit 99; fi',
         '  groupadd --gid "$uid" "$username" || exit 100',
         '  useradd --uid "$uid" --gid "$uid" --no-create-home --home-dir "$home" --shell /usr/sbin/nologin "$username" || exit 101',
-        "fi",
+        'fi',
         'home_owner=$(stat -c %u -- "$home_real")',
         'if [ "$home_owner" = "0" ]; then chmod 0700 -- "$home_real" && chown "$uid:$uid" -- "$home_real" || exit 102;',
         'elif [ "$home_owner" = "$uid" ]; then runuser -u "$username" -- chmod 0700 -- "$home_real" || exit 103;',
-        'else echo "workspace path is owned by another job" >&2; exit 103; fi',
-      ].join("; ") : "";
+        'else echo "workspace path is owned by another job" >&2; exit 103; fi'
+      ].join("\n") : "";
       const prepare = [
         "base=" + quote(safeRoot),
         'if [ -L "$base" ]; then echo "workspace root is a symlink" >&2; exit 90; fi',
@@ -164,7 +164,7 @@ export function createTerminalTool({
         'case "$home_real/" in "$base_real/' + slug + '/"*) ;; *) echo "workspace escapes its root" >&2; exit 96;; esac',
         '[ "$home_real" = "$base_real/' + slug + '" ] || exit 97',
         "export home_real"
-      ].join("; ") + (userSetup ? "; " + userSetup : "");
+      ].join("; ") + (userSetup ? "\n" + userSetup : "");
       const inner = isSwarmWorkspace
         ? 'cd "$home_real" && exec runuser -u ' + quote(workspaceUser) +
           ' -- env HOME="$home_real" USER=' + quote(workspaceUser) +

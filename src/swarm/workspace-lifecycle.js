@@ -267,7 +267,7 @@ export class WorkspaceLifecycle {
         const update = this.db.prepare(
           "UPDATE workspace_jobs SET status='failed',updated_at=?,expires_at=?,evidence_json=?,evidence_signature=?,evidence_digest=? " +
           "WHERE job_key=? AND status='active' AND evidence_json IS NULL"
-        ).run(now, now + this.retentionMs, json, signature, digest(json), row.job_key);
+        ).run(now, now + this.retentionMs, json, signature, "sha256:" + digest(json), row.job_key);
         recovered += update.changes;
       }
     });

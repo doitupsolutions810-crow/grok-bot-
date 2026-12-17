@@ -2598,3 +2598,15 @@ test("mcp.remote: a refused or unreachable server says where real MCP reach is (
     if (prev === undefined) delete process.env.MCP_REMOTE_SERVERS; else process.env.MCP_REMOTE_SERVERS = prev;
   }
 });
+
+// ================= round 55: CI 50167157711 — drafts "shared with the team" that exist nowhere =================
+test("eureka board: 'has been shared' and 'I've drafted' need an acting tool call; 'a good starting point would be' is advice", async () => {
+  const D = await import("../../src/agents/dialogue.js");
+  assert.equal(D.unbackedSuccess("The draft test plan for handling extremely large inputs has been shared with the team.", "grok-main",
+    [{ agent: "grok-main", kind: "tool_result", text: "team.say: {\"ok\":true}", data: { tool: "team.say", ok: true } }]), true, "a chat message is not a shared plan");
+  assert.equal(D.unbackedSuccess("I've drafted the agenda for our meeting to discuss the test plan.", "edge-critic", []), true);
+  assert.equal(D.unbackedSuccess("The test file has been written to tests/big-input.test.mjs.", "edge-critic",
+    [{ agent: "edge-critic", kind: "tool_result", text: "harness.propose: {\"id\":3}", data: { tool: "harness.propose", ok: true } }]), false, "backed by a proposal");
+  assert.equal(D.isFinding("A good starting point would be to create a simple test plan that includes creating an agent."), false);
+  assert.equal(D.isFinding("A 5 MB JSON body to POST /api/chat returns 413 from express.json's 1 MB limit."), true);
+});

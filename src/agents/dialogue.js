@@ -141,6 +141,9 @@ NOT_A_FINDING.push(
 // CI 50053450904: "The terminal on the node will be crucial for running and debugging scripts…" (a forecast judgement)
 NOT_A_FINDING.push(/\b(will|would|should)\s+be\s+(crucial|essential|key|vital|critical|important|helpful|useful|invaluable|beneficial|instrumental)\b/i);
 
+// CI 50167157711: "A good starting point would be to create a simple test plan…" (advice, not a finding)
+NOT_A_FINDING.push(/\b(a\s+)?(good|great|solid|sensible|natural|logical|reasonable)\s+(starting\s+point|first\s+step|place\s+to\s+(start|begin))\s+(would|could|might|will|is)\b/i);
+
 // CI 50135765536: "The team knowledge board currently shows no entries." (status) and "The writable areas
 // for your own harness include `src`, `skills`…" (the agent's own rules read back, not a discovery)
 NOT_A_FINDING.push(
@@ -231,7 +234,9 @@ export function untriedToolClaim(text, agent, recentEvents = null) {
 // CI 50135765536: grok-main filed "The system successfully created an agent." when its only tool call was
 // an invented mcp.filesystem.append_file. A claim that something was done needs a tool call of the agent's
 // own that worked; without one it is a story, not a finding.
-const DONE = /\b(successfully|i\s+have|i've|we\s+have|we've)\s+(created|added|installed|ran|run|executed|deployed|written|wrote|updated|built|fixed|patched|started|launched)\b/i;
+// CI 50167157711: "The draft test plan … has been shared with the team." / "I've drafted the agenda for our
+// meeting…" were filed as eurekas; no draft exists anywhere but in the turn that claims it.
+const DONE = /\b((successfully|i\s+have|i've|we\s+have|we've)\s+(created|added|installed|ran|run|executed|deployed|written|wrote|updated|built|fixed|patched|started|launched|drafted|prepared|shared|sent|posted|completed|finished|tested|verified|confirmed)|(has|have)\s+been\s+(created|drafted|prepared|shared|sent|posted|written|built|deployed|completed|finished|tested|verified|confirmed|fixed|patched))\b/i;
 export function unbackedSuccess(text, agent, recentEvents = null) {
   if (!DONE.test(String(text ?? ""))) return false;
   let evs = recentEvents;

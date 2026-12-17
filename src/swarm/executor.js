@@ -198,11 +198,13 @@ export function createSwarmExecutor({ tools, runAgent, executorId, privateKeyPem
       answer_digest: sha(answerText), tool_results: toolResults, report
     };
     const evidence_signature = sign(null, Buffer.from(canonicalJson(unsigned)), privateKey).toString("base64");
+    let evidence_digest = sha(canonicalJson(unsigned));
     if (workspaceLifecycle) {
       try {
-        workspaceLifecycle.finish({
+        const persisted = workspaceLifecycle.finish({
           tenant, jobId, status: lifecycleStatus, evidence: unsigned, evidenceSignature: evidence_signature
         });
+        evidence_digest = persisted.evidenceDigest;
       } catch (error) {
         return {
           status: 503,
@@ -210,7 +212,10 @@ export function createSwarmExecutor({ tools, runAgent, executorId, privateKeyPem
         };
       }
     }
-    return { status: status === "succeeded" ? 200 : 422, body: { evidence: unsigned, evidence_signature } };
+    return {
+      status: status === "succeeded" ? 200 : 422,
+      body: { evidence: unsigned, evidence_signature, evidence_digest }
+    };
     } finally {
       activeExecutions -= 1;
     }

@@ -121,10 +121,22 @@ export function createTerminalTool({
         "if [ -e " + qCancel + " ]; then /bin/kill -TERM -- \"-$child\" 2>/dev/null || true; fi; " +
         "wait \"$child\"; status=$?; rm -f -- " + qPid + " " + qCancel + "; exit \"$status\")";
       const killRemote = () => {
-        const killScript = ": > " + qCancel + "; if [ -r " + qPid + " ] && [ ! -L " + qPid + " ]; then " +
-          "p=$(cat -- " + qPid + " 2>/dev/null || true); case \"$p\" in \"\"|*[!0-9]*) ;; *) " +
+        const killScript =
+          "base=" + quote(safeRoot) + "; home=" + qHome + "; marker=" + qCancel + "; pidfile=" + qPid + "; " +
+          "if [ ! -L \"$base\" ] && [ ! -L \"$home\" ] && [ -f \"$pidfile\" ] && [ ! -L \"$pidfile\" ]; then " +
+          "base_real=$(realpath -e -- \"$base\" 2>/dev/null || true); target=$(realpath -e -- \"$home\" 2>/dev/null || true); " +
+          "expected=\"$base_real/" + slug + "\"; " +
+          "if [ -n \"$base_real\" ] && [ \"$target\" = \"$expected\" ]; then " +
+          "if [ ! -L \"$marker\" ]; then (umask 077; set -C; : > \"$marker\") 2>/dev/null || true; fi; " +
+          "p=$(cat -- \"$pidfile\" 2>/dev/null || true); case \"$p\" in \"\"|*[!0-9]*) ;; *) " +
+          "if [ -r \"/proc/$p/cwd\" ]; then cwd=$(readlink -f -- \"/proc/$p/cwd\" 2>/dev/null || true); " +
+          "pgid=$(ps -o pgid= -p \"$p\" 2>/dev/null | tr -d \" \" || true); " +
+          "case \"$cwd/\" in \"$target/\"*) if [ \"$pgid\" = \"$p\" ]; then " +
           "/bin/kill -TERM -- \"-$p\" 2>/dev/null || true; sleep 1; " +
-          "/bin/kill -KILL -- \"-$p\" 2>/dev/null || true;; esac; fi";
+          "if [ -r \"/proc/$p/cwd\" ]; then cwd2=$(readlink -f -- \"/proc/$p/cwd\" 2>/dev/null || true); " +
+          "pgid2=$(ps -o pgid= -p \"$p\" 2>/dev/null | tr -d \" \" || true); " +
+          "case \"$cwd2/\" in \"$target/\"*) if [ \"$pgid2\" = \"$p\" ]; then /bin/kill -KILL -- \"-$p\" 2>/dev/null || true; fi ;; esac; " +
+          "fi; fi ;; esac; fi ;; esac; fi; fi";
         execFileImpl("docker", ["exec", container, "sh", "-lc", killScript], {
           timeout: 5000, maxBuffer: 64 * 1024
         }, () => {});

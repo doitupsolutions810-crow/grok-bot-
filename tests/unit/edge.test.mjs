@@ -2018,8 +2018,10 @@ test("eureka board: 'no edge cases recorded yet' and 'the board is empty' are re
     "The team knowledge board is currently empty, suggesting no recent discussions or discoveries.",                                     // verbatim, CI 45779479209
     "Nothing has been found yet about the router's fallback behaviour.",
   ]) assert.equal(D.isFinding(t), false, t);
+  // round 53: "…could reveal how gracefully it handles delays" was kept here as a finding; it is a guess about
+  // a test nobody ran, the same shape as the live leak "…can reveal issues with directory traversal" (CI 50160417872)
+  assert.equal(D.isFinding("Testing a timeout scenario where the system is forced to handle a very long-running operation could reveal how gracefully it handles delays."), false);
   for (const t of [
-    "Testing a timeout scenario where the system is forced to handle a very long-running operation could reveal how gracefully it handles delays.",
     "No rate limit is applied to POST /api/council, so two parallel councils both run to completion.",
     "Two writers on one agent record: the second PATCH silently overwrites the first.",
   ]) assert.equal(D.isFinding(t), true, t);
@@ -2553,4 +2555,26 @@ test("unbacked work: a council turn that claims work with no acting call is post
   const flags = L.events({ agent: "liar", kind: "thought", limit: 50 }).filter(e => /unverified: this message claims work/.test(e.text));
   assert.ok(flags.length >= 1, "the Lattice notes the unbacked claim");
   assert.equal(L.events({ agent: "quiet", kind: "thought", limit: 50 }).filter(e => /unverified/.test(e.text)).length, 0, "no flag without a claim");
+});
+
+// ================= round 53: CI 50154497102 — "We can use X to…", "ready to be loaded", "which is perfect for" =================
+test("eureka board: 'we can use X' capability lines, 'suggests a robust approach', 'ready to be loaded', 'perfect for' and 'I understand the need' are not findings", async () => {
+  const D = await import("../../src/agents/dialogue.js");
+  for (const s of [
+    "We can use node.exec to run commands on the agents' nodes to test their capabilities.",
+    "We can also use harness.propose to propose new tools and scripts that automate creating and testing agents.",
+    "We can spawn an agent and test the creation and writing of custom instructions directly on the agent's node using node.exec.",
+    "The \"test-coverage-sweep\" playbook from the skill list suggests a robust approach to identifying the weakest-covered modules.",
+    "The \"test-coverage-sweep\" playbook is ready to be loaded and executed.",
+    "Each agent has its own isolated node, which is perfect for running and testing custom tools and services.",
+    "I understand the need to use node.exec to run commands on the agents' nodes.",
+    "I understand the standing mission from the owner.",
+    "A real MCP server URL will be needed to reach the tools and knowledge base for testing edge cases.",
+    "Testing a file upload with a very long file name and a high-latency network connection can reveal issues with directory traversal and resource management.",
+  ]) assert.equal(D.isFinding(s), false, s);
+  for (const s of [
+    "I learned the kernel version of the sandbox is 7.0.0-1018-aws and that 47% of the /workspace filesystem is used.",
+    "We ran `df -h /workspace` on grok-node-api and it reported 47% used of 29G.",
+    "The test-coverage-sweep playbook needs pytest-cov, which the node image lacks (`No module named pytest_cov`).",
+  ]) assert.equal(D.isFinding(s), true, s);
 });

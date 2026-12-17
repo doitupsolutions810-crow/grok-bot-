@@ -195,6 +195,24 @@ NOT_A_FINDING.push(
   /^(it\s+)?(seems|appears|looks\s+like)\s+(that\s+)?(our|the|this|there)\b/i,
 );
 
+// CI 50154497102 (round 51 run): the session highlights were "We can use node.exec to run commands on
+// the agents' nodes…", "We can also use harness.propose to…" (what a tool is for), "The playbook…
+// suggests a robust approach…", "The playbook is ready to be loaded and executed." (a status), "Each agent
+// has its own isolated node, which is perfect for…" (the mission read back) and "I understand the need
+// to…". The one real lesson that run ("the kernel is 7.0.0-1018-aws and 47% of /workspace is used") stays.
+NOT_A_FINDING.push(
+  /^(we|you|i|they|agents?|the\s+team)\s+(can|could|may|might)\s+(also\s+|then\s+|now\s+)?(use|spawn|run|leverage|call|write|try|test|create|propose|load|execute|start|automate)\b/i,
+  /\bsuggests?\s+(a|an)\s+(robust|good|solid|systematic|comprehensive|structured|thorough|clear)\s+(approach|way|method|plan|process)\b/i,
+  /\bis\s+(now\s+)?ready\s+to\s+be\s+(loaded|executed|run|used|called|tested|applied)\b/i,
+  /\bwhich\s+(is|makes\s+it)\s+(perfect|ideal|great|well[- ]suited|useful|handy)\s+for\b/i,
+  /^(i|we)\s+(understand|see|recogni[sz]e|acknowledge|appreciate|note)\s+(the\s+|that\b|how\b|why\b)/i,
+  // CI 50160417872 (round 52 run): "A real MCP server URL will be needed to reach the tools…" (a need, after
+  // the agent invented mcp.example.com) and "Testing a file upload with a very long file name… can reveal
+  // issues with directory traversal" (what a test might show, before anyone ran it)
+  /\bwill\s+be\s+(needed|required|necessary)\b/i,
+  /\b(can|could|may|might)\s+(also\s+)?(reveal|expose|uncover|surface|highlight|lead\s+to|help\s+(us\s+)?(identify|find|catch))\b/i,
+);
+
 // CI 49719329222: edge-critic filed "The `node.exec` command is not available…" without ever calling it
 // (the Lattice shows only a nudge). A claim that a tool is missing stands only if that agent's own call
 // to it recently failed.

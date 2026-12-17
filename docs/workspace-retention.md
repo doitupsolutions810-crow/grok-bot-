@@ -51,6 +51,7 @@ The same acknowledgement token is required. The route returns the stored manifes
 - Failed deletions (including disk-full/container errors) leave the evidence and job row intact, clear the lease and record the failure for retry.
 - A stale executor instance is converted into a signed failed/interrupted manifest. That manifest is not auto-accepted and cannot be cleaned until the coordinator ingests and acknowledges it.
 - Successful filesystem deletion changes the state to `expired`; the immutable signed manifest remains in the SQLite ledger. Cleanup also terminates any remaining processes for that job UID and removes the temporary account/group to prevent identity accumulation.
+- PID/cancel metadata lives under `/run/grok-swarm-markers/<workspace-id>` with root ownership and `0700` permissions. On sandbox-container recreation, cleanup can reclaim a leftover workspace only when its directory owner exactly matches that job's deterministic UID; any other owner mismatch is rejected.
 
 ## Operational requirements
 

@@ -2412,3 +2412,19 @@ test("runtime: talking about running a named playbook counts as describing skill
   assert.deepEqual(R.narratedTools("The playbook idea is good.", offered), []);
   assert.deepEqual(R.narratedTools(`Running the "x" playbook.`, [{ name: "terminal" }]), [], "only when skill.load is offered");
 });
+
+// ================= round 48: CI 50067115594 — "the board is empty" and tool-list guesses =================
+test("eureka board: an empty-board status and a guess about missing commands are not findings", async () => {
+  const D = await import("../../src/agents/dialogue.js");
+  for (const s of [
+    "Based on the current state of our knowledge, there are no existing edge cases recorded in the team knowledge board.",
+    "There are no edge cases recorded yet.",
+    "The available commands in the harness do not include a direct command for creating agents.",
+    "Based on our tests so far, the API is stable.",
+  ]) assert.equal(D.isFinding(s), false, s);
+  for (const s of [
+    "The kernel version on the node is 7.0.0-1020-azure (x86_64).",
+    "The node image does not include python3, so `python3 --version` exits 127.",
+    "There are no rate limits on POST /api/agents: 500 requests in 2 s all returned 201.",
+  ]) assert.equal(D.isFinding(s), true, s);
+});

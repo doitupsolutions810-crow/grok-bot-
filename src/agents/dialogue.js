@@ -141,6 +141,16 @@ NOT_A_FINDING.push(
 // CI 50053450904: "The terminal on the node will be crucial for running and debugging scripts…" (a forecast judgement)
 NOT_A_FINDING.push(/\b(will|would|should)\s+be\s+(crucial|essential|key|vital|critical|important|helpful|useful|invaluable|beneficial|instrumental)\b/i);
 
+// CI 50067115594: the only line on the board was "Based on the current state of our knowledge, there are
+// no existing edge cases recorded in the team knowledge board." (the board is empty: a status, not a
+// finding), and "The available commands in the harness do not include a direct command for creating
+// agents." (a guess about the tool list, made without calling anything)
+NOT_A_FINDING.push(
+  /\bthere\s+(are|is)\s+(no|not\s+any|currently\s+no)\s+(existing\s+|known\s+|new\s+)?[\w\s-]{0,40}?\b(recorded|documented|listed|logged|on\s+the\s+(team\s+)?(knowledge\s+)?board)\b/i,
+  /^based\s+on\s+(the\s+)?(current|our|my|available|existing|what\s+we)\b/i,
+  /\b(do(es)?\s+not|don't|doesn't)\s+(include|have|provide|offer|contain)\s+(a|any)\s+(direct\s+|specific\s+|dedicated\s+)?(command|tool|function|way|option)\b/i,
+);
+
 // CI 50060230091: "The \"test-coverage-sweep\" playbook can be used to identify…" / "…can not only identify…"
 // (what a tool is for, read off its description), "By creating a new test suite…, we can systematically
 // improve…" (a promise), "The first concrete improvement we should test or build now is…" (a plan)

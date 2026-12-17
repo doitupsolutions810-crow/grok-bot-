@@ -111,7 +111,7 @@ async function ensureSandbox(docker, log) {
       HostConfig: {
         AutoRemove: false,
         CapDrop: ["ALL"],
-        CapAdd: ["CHOWN", "SETUID", "SETGID"],
+        CapAdd: ["CHOWN", "SETUID", "SETGID", "KILL"],
         SecurityOpt: ["no-new-privileges:true"],
         Memory: 512 * 1024 * 1024,
         PidsLimit: 256,

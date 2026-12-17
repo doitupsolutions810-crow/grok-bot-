@@ -35,6 +35,9 @@ jobs:
           docker compose config --quiet
           docker compose --profile full config --quiet
 
+      - name: Provision external Swarm integration network for CI
+        run: docker network create "${SWARM_INTEGRATION_NETWORK:-swarm-integration}" || docker network inspect "${SWARM_INTEGRATION_NETWORK:-swarm-integration}" >/dev/null
+
       - name: Bring up the full live stack
         run: docker compose up -d --build
 

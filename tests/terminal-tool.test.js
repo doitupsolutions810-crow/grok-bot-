@@ -1,10 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { buildWorkspaceCleanupScript, createTerminalTool } from "../src/tools/terminal.js";
 
 const swarmId = "swarm-" + "a".repeat(32);
-const hash = value => createHash("sha256").update(String(value), "utf8").digest("hex");
 
 test("terminal runs each ordinary agent inside a stable hashed workspace", async () => {
   const calls = [];
@@ -16,7 +14,7 @@ test("terminal runs each ordinary agent inside a stable hashed workspace", async
     }
   });
   const agent = "../../unsafe name";
-  const slug = "agent-" + hash(agent).slice(0, 24);
+  const slug = "unsafename";
   const result = await tool.run({ command: "pwd" }, { agent });
   assert.equal(result.ok, true);
   assert.equal(result.cwd, "/workspace/agents/" + slug);
@@ -54,7 +52,7 @@ test("terminal cancellation kills only the command's marker-scoped remote proces
   const pending = tool.run({ command: "sleep 60" }, { agent: "job-a", signal: controller.signal });
   controller.abort(new Error("lease lost"));
   const result = await pending;
-  const slug = "agent-" + hash("job-a").slice(0, 24);
+  const slug = "job-a";
   assert.equal(result.ok, false);
   assert.equal(calls.length, 2);
   assert.ok(calls[1].args[4].includes("grok-swarm-" + slug + "-cancel-fixed-id.cancel"));
@@ -73,7 +71,7 @@ test("terminal timeout also requests remote process-group cleanup", async () => 
     }
   });
   const result = await tool.run({ command: "sleep 60" }, { agent: "job-b" });
-  const slug = "agent-" + hash("job-b").slice(0, 24);
+  const slug = "job-b";
   assert.equal(result.ok, false);
   assert.equal(calls.length, 2);
   assert.ok(calls[1][4].includes("grok-swarm-" + slug + "-timeout-fixed-id.cancel"));

@@ -183,6 +183,18 @@ NOT_A_FINDING.push(
   /\baligns?\s+(well\s+)?with\s+our\s+(goal|mission|objective|aim)\b/i,
 );
 
+// CI 50148366178 (round 50 run): the board kept edge-critic's "Testing a race condition scenario is indeed
+// a good approach to ensure…" (an opinion), and the session spoke "The system is functioning as intended
+// for agent creation and naming." (a verdict with nothing checked in it), "The user sandbox environment is
+// the right place to start…", "I agree that automating… is crucial…" and "It seems our internal MCP
+// server is down" (a guess; no mcp call had failed).
+NOT_A_FINDING.push(
+  /\b(is|are|was|seems?)\s+(indeed\s+|definitely\s+|clearly\s+|probably\s+)?(a|an|the)\s+(very\s+)?(good|great|right|best|ideal|sensible|logical|natural|excellent|perfect)\s+(approach|place|starting\s+point|idea|way|choice|candidate|first\s+step|next\s+step|direction)\b/i,
+  /\b(is|are)\s+(functioning|working|operating|performing|behaving)\s+(as\s+(intended|expected|designed)|correctly|properly|fine|well)\b/i,
+  /^(i|we)\s+(agree|concur|think|believe|feel)\b/i,
+  /^(it\s+)?(seems|appears|looks\s+like)\s+(that\s+)?(our|the|this|there)\b/i,
+);
+
 // CI 49719329222: edge-critic filed "The `node.exec` command is not available…" without ever calling it
 // (the Lattice shows only a nudge). A claim that a tool is missing stands only if that agent's own call
 // to it recently failed.

@@ -2511,3 +2511,23 @@ test("lattice highlights: plans, forecasts and repeated EUREKA lines are filtere
   assert.equal(h.find(e => e.agent === "b" && e.kind === "say").text, "GET /api/agents returned 4 agents in 12 ms.");
   assert.ok(h.some(e => e.kind === "tool_call"), "tool calls are untouched");
 });
+
+// ================= round 51: CI 50148366178 — "a good approach", "functioning as intended", "I agree", "It seems" =================
+test("eureka board: approach opinions, unchecked 'works as intended' verdicts, agreement and 'it seems' guesses are not findings", async () => {
+  const D = await import("../../src/agents/dialogue.js");
+  for (const s of [
+    "Testing a race condition scenario is indeed a good approach to ensure our system handles concurrent operations robustly.",
+    "The system is functioning as intended for agent creation and naming.",
+    "The user sandbox environment is the right place to start testing the agent creation and naming functionality.",
+    "I agree that automating the testing of agent creation and naming is crucial for the system's robustness.",
+    "It seems our internal MCP server is down, so we'll rely on our own skills.",
+    "A simple race condition scenario using threading in a Python script is a great starting point.",
+  ]) assert.equal(D.isFinding(s), false, s);
+  assert.equal(D.highlightText("I agree that this is a good approach. EUREKA: Two parallel POST /api/agents calls with the name \"dup\" both returned 201, leaving two agents named dup."),
+    "Two parallel POST /api/agents calls with the name \"dup\" both returned 201, leaving two agents named dup.");
+  for (const s of [
+    "mcp.remote to the internal server returned ECONNREFUSED on port 8765.",
+    "The ticker service on grok-node-api is active (running) with pid 30.",
+    "It took 2 s for two threads to corrupt the shared counter in race.py (expected 200000, got 113402).",
+  ]) assert.equal(D.isFinding(s), true, s);
+});

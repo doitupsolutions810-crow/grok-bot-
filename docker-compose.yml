@@ -31,7 +31,7 @@ services:
       OLLAMA_URL: http://ollama:11434
       LLM_MODEL: ${LLM_MODEL:-qwen2.5:3b}
       MODELS_REQUIRED: ${MODELS_REQUIRED:-qwen2.5:3b,nomic-embed-text}
-      BROWSER_WS: ws://browser:3000
+      BROWSER_WS: http://browser:3000
       ALLOWED_TERMINAL_CONTAINERS: grok-sandbox
       BOOT_STRICT: ${BOOT_STRICT:-true}
       # Governor (Avrone) — health-gated parallelism

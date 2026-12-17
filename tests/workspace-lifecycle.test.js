@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash, generateKeyPairSync, randomUUID, sign, verify } from "node:crypto";
-import { linkSync, mkdtempSync, mkdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdtempSync, mkdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createSwarmExecutor, canonicalJson } from "../src/swarm/executor.js";
@@ -80,6 +80,8 @@ test("lifecycle rejects database symlinks, hard links and symlinked ancestors", 
   symlinkSync(real, join(root, "alias"));
   assert.throws(() => new WorkspaceLifecycle({ ...options, dbPath: join(root, "alias", "nested", "store.sqlite3") }),
     /symlinks/);
+  assert.equal(existsSync(join(real, "nested")), false,
+    "the component walk must reject the symlink before creating a directory through it");
 });
 
 test("signed evidence is verified and persisted before coordinator acceptance and cleanup", async t => {

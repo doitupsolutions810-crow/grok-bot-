@@ -10,11 +10,13 @@ export function browserCDPEndpoint(value = process.env.BROWSER_WS || "http://bro
   const url = new URL(raw);
   if (url.protocol === "ws:" && (url.pathname === "" || url.pathname === "/") && !url.search) {
     url.protocol = "http:";
-    return url.toString().replace(/\\/$/, "");
+    const normalized = url.toString();
+    return normalized.endsWith("/") ? normalized.slice(0, -1) : normalized;
   }
   if (url.protocol === "wss:" && (url.pathname === "" || url.pathname === "/") && !url.search) {
     url.protocol = "https:";
-    return url.toString().replace(/\\/$/, "");
+    const normalized = url.toString();
+    return normalized.endsWith("/") ? normalized.slice(0, -1) : normalized;
   }
   if (![ "http:", "https:", "ws:", "wss:" ].includes(url.protocol)) {
     throw new TypeError("BROWSER_WS must be an HTTP(S) CDP base or full WebSocket endpoint");

@@ -2327,3 +2327,26 @@ test("agent nodes: sudo is dropped because agents are root on their own node", a
   assert.equal(N.rootCommand("ls; sudo  ls /root"), "ls; ls /root");
   assert.equal(N.rootCommand("sudo"), "sudo", "a bare sudo is left for the shell to report");
 });
+
+// ================= round 44: CI 49934690518 — progress reports, path-forward statuses, trailing self-address =================
+test("eureka board: progress reports and 'crucial step' lines are not findings; real gaps still are", async () => {
+  const D = await import("../../src/agents/dialogue.js");
+  for (const s of [
+    "I have started writing a script to automate the creation of agents and to handle edge cases.",
+    "I have modified the script to include a test for handling long or special character agent names and will now run the updated script to ensure it works as expected.",
+    "The team has established a clear path forward by detailing the need for even more robust testing and fixing.",
+    "By adding comprehensive tests for long or special character agent names, we ensure the script can handle a wide range of scenarios.",
+    "Creating a script to handle long or special character agent names is a crucial step in ensuring our system can handle a wide range of scenarios.",
+  ]) assert.equal(D.isFinding(s), false, s);
+  assert.equal(D.isFinding("I noticed that the script did not include a comprehensive test for handling scenarios where an agent name might be too long or contain special characters that could cause issues."), true);
+  assert.equal(D.isFinding("A 300-character agent name is rejected with HTTP 400 'name too long'."), true);
+});
+
+test("council: an agent's own name used as a trailing vocative is removed ('What do you think, Grok Main?')", async () => {
+  const D = await import("../../src/agents/dialogue.js");
+  const me = { id: "grok-main", name: "Grok Main" };
+  assert.equal(D.dropSelfAddress("Let's review the file. What do you think, Grok Main?", me), "Let's review the file. What do you think?");
+  assert.equal(D.dropSelfAddress("What do you think, grok-main?", me), "What do you think?");
+  assert.equal(D.dropSelfAddress("What do you think, Edge Critic?", me), "What do you think, Edge Critic?", "a teammate's name stays");
+  assert.equal(D.dropSelfAddress("Grok Main, I think uploads matter.", me), "I think uploads matter.");
+});

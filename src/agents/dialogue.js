@@ -118,6 +118,17 @@ NOT_A_FINDING.push(
   /^the next\b[^.]{0,80}\b(should|could|must|will|ought to)\b/i,
 );
 
+// CI 49934690518: "I have started writing a script…", "I have modified the script … and will now run it"
+// (progress reports), "The team has established a clear path forward" (a status), "By adding tests …, we
+// ensure…" (a claimed outcome), "X is a crucial step in ensuring…" (a judgement)
+NOT_A_FINDING.push(
+  /^(i|we)\s+(have|'ve)\s+(just\s+)?(started|begun|begin|modified|updated|written|created|added|drafted|prepared|set up|been)\b/i,
+  /\band\s+(i|we)\s+will\s+(now\s+)?(run|test|execute|proceed|continue|check)\b/i,
+  /\b(clear|solid|good)\s+(path|plan|way)\s+forward\b/i,
+  /^by\s+[a-z]+ing\b[^.]{0,200}\b(we|the team|you)\s+(ensure|guarantee|make sure|confirm|verify)\b/i,
+  /\b(is|are)\s+(a|an)\s+(crucial|essential|important|key|vital|critical|necessary|big|first|good|great)\s+step\b/i,
+);
+
 // CI 49719329222: edge-critic filed "The `node.exec` command is not available…" without ever calling it
 // (the Lattice shows only a nudge). A claim that a tool is missing stands only if that agent's own call
 // to it recently failed.
@@ -284,8 +295,11 @@ export function ownTurn(text, roster = []) {
 export function dropSelfAddress(text, agent = {}) {
   const names = [agent?.name, agent?.id].filter(Boolean).map(n => String(n).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   if (!names.length) return String(text ?? "");
-  const re = new RegExp(`(^|[.!?]\\s+)(?:${names.join("|")}),\\s+([a-z])`, "gi");
-  return String(text ?? "").replace(re, (_m, lead, c) => lead + c.toUpperCase());
+  const alt = names.map(n => n.replace(/[-\s]+/g, "[-\\s]+")).join("|");
+  const re = new RegExp(`(^|[.!?]\\s+)(?:${alt}),\\s+([a-z])`, "gi");
+  // CI 49934690518: grok-main ended with "What do you think, Grok Main?" — a trailing vocative too
+  const tail = new RegExp(`,\\s*(?:${alt})\\s*([?.!])`, "gi");
+  return String(text ?? "").replace(re, (_m, lead, c) => lead + c.toUpperCase()).replace(tail, "$1");
 }
 
 // ---------- council: a real round-table between named agents ----------

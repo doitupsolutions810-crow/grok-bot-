@@ -20,7 +20,7 @@ test("terminal runs each ordinary agent inside a stable hashed workspace", async
   assert.equal(result.cwd, "/workspace/agents/" + slug);
   assert.equal(calls.length, 1);
   assert.match(calls[0][4], /setsid sh -lc/);
-  assert.match(calls[0][4], new RegExp("grok-swarm-" + slug + "-run-fixed-id\\\\.pid"));
+  assert.ok(calls[0][4].includes("grok-swarm-" + slug + "-run-fixed-id.pid"));
   assert.match(calls[0][4], /realpath -e/);
   assert.match(calls[0][4], /workspace escapes its root/);
 });
@@ -33,7 +33,7 @@ test("Swarm workspace identifiers map exactly to one per-job directory and marke
   });
   const result = await tool.run({ command: "pwd" }, { agent: swarmId });
   assert.equal(result.cwd, "/workspace/agents/" + swarmId);
-  assert.match(calls[0][4], new RegExp("grok-swarm-" + swarmId + "-swarm-command-1\\\\.pid"));
+  assert.ok(calls[0][4].includes("grok-swarm-" + swarmId + "-swarm-command-1.pid"));
 });
 
 test("terminal cancellation kills only the command's marker-scoped remote process group", async () => {

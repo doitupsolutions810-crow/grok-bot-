@@ -52,6 +52,14 @@ The same acknowledgement token is required. The route returns the stored manifes
 
 ## Operational requirements
 
+In Docker Compose deployments, create the external execution network before starting the stack (the CI workflow does this explicitly):
+
+```sh
+docker network create swarm-integration
+```
+
+When using a custom network name, set `SWARM_INTEGRATION_NETWORK` consistently for the worker and coordinator environment.
+
 Use a persistent writable volume for `/app/data`. Back up `swarm-workspaces.sqlite3` together with its WAL/SHM state using SQLite's online backup mechanism or a quiesced copy; do not copy only the main file while WAL mode is active.
 
 Set `SWARM_WORKSPACE_ACK_TOKEN` to a random secret of at least 32 characters and deliver it to the coordinator through its secret manager. If it is absent or incorrect, acknowledgements are refused and deletion stays disabled by design.

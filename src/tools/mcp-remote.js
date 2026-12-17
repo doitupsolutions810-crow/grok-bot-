@@ -35,6 +35,18 @@ export async function connect(raw, { fetchImpl = guardedFetchLike, check = asser
 
 const textOf = content => (Array.isArray(content) ? content : []).map(c => c?.text ?? (c?.type ? `[${c.type}]` : "")).filter(Boolean).join("\n").slice(0, 20_000);
 
+// CI 50160417872: grok-main tried mcp.example.com, got the placeholder refusal, and the council then spent
+// its turns asking each other to web.search for "a real MCP server URL". Say where real MCP reach is:
+// servers the owner configured (MCP_REMOTE_SERVERS, comma-separated) and the agent's own node (node.mcp).
+export function knownServers() {
+  return String(process.env.MCP_REMOTE_SERVERS || "").split(",").map(s => s.trim()).filter(s => /^https?:\/\//i.test(s)).slice(0, 20);
+}
+export function reachHint() {
+  const k = knownServers();
+  return (k.length ? `MCP servers the owner configured: ${k.join(", ")}.` : "No remote MCP servers are configured by the owner (MCP_REMOTE_SERVERS).") +
+    " For MCP tools on your own node (files and more), call node.mcp instead.";
+}
+
 export function mcpRemoteTool(opts = {}) {
   return {
     name: "mcp.remote",
@@ -50,7 +62,7 @@ export function mcpRemoteTool(opts = {}) {
       if (action === "call" && (typeof args.tool !== "string" || !args.tool)) return { error: "tool is required for call" };
       let client;
       try { client = await connect(url, opts); }
-      catch (e) { return { error: `could not reach MCP server: ${e.message}` }; }
+      catch (e) { return { error: `could not reach MCP server: ${e.message}. ${reachHint()}` }; }
       try {
         if (action === "tools") {
           const { tools = [] } = await timeout(client.listTools(), TIMEOUT_MS(), "tools/list");

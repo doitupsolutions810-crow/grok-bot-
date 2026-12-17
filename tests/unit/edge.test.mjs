@@ -2578,3 +2578,23 @@ test("eureka board: 'we can use X' capability lines, 'suggests a robust approach
     "The test-coverage-sweep playbook needs pytest-cov, which the node image lacks (`No module named pytest_cov`).",
   ]) assert.equal(D.isFinding(s), true, s);
 });
+
+// ================= round 54: CI 50160417872 — a council stuck hunting for "a real MCP server URL" =================
+test("mcp.remote: a refused or unreachable server says where real MCP reach is (configured servers, node.mcp)", async () => {
+  const M = await import("../../src/tools/mcp-remote.js");
+  const prev = process.env.MCP_REMOTE_SERVERS;
+  try {
+    delete process.env.MCP_REMOTE_SERVERS;
+    const tool = M.mcpRemoteTool();
+    const r = await tool.run({ url: "https://mcp.example.com/mcp", action: "tools" });
+    assert.match(r.error, /placeholder domain/);
+    assert.match(r.error, /No remote MCP servers are configured/);
+    assert.match(r.error, /node\.mcp/);
+    process.env.MCP_REMOTE_SERVERS = "https://mcp.real-vendor.dev/mcp, not-a-url ,http://10.0.0.5/mcp";
+    assert.deepEqual(M.knownServers(), ["https://mcp.real-vendor.dev/mcp", "http://10.0.0.5/mcp"], "only http(s) entries");
+    const r2 = await M.mcpRemoteTool().run({ url: "https://mcp.example.com/mcp", action: "tools" });
+    assert.match(r2.error, /configured: https:\/\/mcp\.real-vendor\.dev\/mcp/);
+  } finally {
+    if (prev === undefined) delete process.env.MCP_REMOTE_SERVERS; else process.env.MCP_REMOTE_SERVERS = prev;
+  }
+});

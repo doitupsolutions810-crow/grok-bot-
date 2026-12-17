@@ -79,6 +79,31 @@ test("terminal cancellation kills only the command's marker-scoped remote proces
   assert.match(calls[1].args[4], /target/);
 });
 
+test("Swarm cancellation validates UID and process-group identity after cwd changes", async () => {
+  const controller = new AbortController();
+  const calls = [];
+  const tool = createTerminalTool({
+    uuid: () => "swarm-cancel-cwd",
+    execFileImpl: (_file, args, options, callback) => {
+      calls.push({ args, options });
+      if (calls.length === 1) {
+        options.signal.addEventListener("abort", () => callback(new Error("aborted"), "", ""), { once: true });
+      } else callback(null, "", "");
+      return {};
+    }
+  });
+  const pending = tool.run({ command: "cd /tmp && sleep 60" }, { agent: swarmId, signal: controller.signal });
+  controller.abort(new Error("lease lost"));
+  const result = await pending;
+  assert.equal(result.ok, false);
+  assert.equal(calls.length, 2);
+  assert.ok(calls[1].args[4].includes('stat -c %u -- "/proc/$p"'));
+  assert.ok(calls[1].args[4].includes("expected_uid"));
+  assert.ok(calls[1].args[4].includes("pgid2"));
+  const parsed = spawnSync("sh", ["-n", "-c", calls[1].args[4]], { encoding: "utf8" });
+  assert.equal(parsed.status, 0, parsed.stderr);
+});
+
 test("terminal timeout also requests remote process-group cleanup", async () => {
   const calls = [];
   const timeout = Object.assign(new Error("timed out"), { code: "ETIMEDOUT" });

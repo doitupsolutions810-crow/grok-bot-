@@ -42,13 +42,14 @@ The same acknowledgement token is required. The route returns the stored manifes
 ## Retention / cleanup rules
 
 - Workspaces are isolated by tenant/job identity. A completed job identity cannot be reused.
+- Each Swarm workspace is owned by a deterministic per-job Linux UID/GID and mode `0700`; commands run through `runuser` without container-root privileges. Shared-container peers cannot traverse another job's directory.
 - The worker persists and verifies signed terminal evidence before replying.
 - Retention starts from the terminal timestamp; the default is seven days.
 - Cleanup is eligible only after both conditions hold: retention has elapsed and the exact evidence digest/signature has been acknowledged.
 - Cleanup is leased transactionally. A second worker cannot claim a live lease; an expired lease can be retried after a process interruption.
 - Failed deletions (including disk-full/container errors) leave the evidence and job row intact, clear the lease and record the failure for retry.
 - A stale executor instance is converted into a signed failed/interrupted manifest. That manifest is not auto-accepted and cannot be cleaned until the coordinator ingests and acknowledges it.
-- Successful filesystem deletion changes the state to `expired`; the immutable signed manifest remains in the SQLite ledger.
+- Successful filesystem deletion changes the state to `expired`; the immutable signed manifest remains in the SQLite ledger. Cleanup also terminates any remaining processes for that job UID and removes the temporary account/group to prevent identity accumulation.
 
 ## Operational requirements
 

@@ -50,6 +50,12 @@ const results = [
         throw new Error("Swarm workers did not receive distinct unprivileged UIDs");
       }
       if (modeA !== "700") throw new Error("workspace permissions are not 0700");
+      const markerDenied = await terminalTool.run({
+        command: "ls '/run/grok-swarm-markers/" + a + "'; touch '/run/grok-swarm-markers/" + a + "/unauthorized.cancel'"
+      }, { agent: b });
+      if (markerDenied.ok || !/permission denied/i.test(markerDenied.stderr || "")) {
+        throw new Error("second worker could inspect or create a cancellation marker for the first worker");
+      }
       const denied = await terminalTool.run({
         command: "cat '/workspace/agents/" + a + "/marker.txt'"
       }, { agent: b });

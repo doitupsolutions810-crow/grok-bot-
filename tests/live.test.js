@@ -1,3 +1,6 @@
+import { randomUUID } from "node:crypto";
+import { terminalTool } from "../src/tools/terminal.js";
+
 // Live integration harness — runs INSIDE the grok-bot container against the
 // real stack (Ollama inference, docker exec, browser, SQLite). No mocks.
 // CI runs this after boot: docker compose exec grok-bot node tests/live.test.js
@@ -27,6 +30,40 @@ if (failedSelfTests.length) {
 const results = [
   await test("boot self-test green", () =>
     `${r.selftest.length}/${r.selftest.length} subsystems live`),
+
+  await test("Swarm per-job UID isolation across the shared sandbox", async () => {
+    const a = "swarm-" + randomUUID().replace(/-/g, "").slice(0, 32);
+    const b = "swarm-" + randomUUID().replace(/-/g, "").slice(0, 32);
+    try {
+      const first = await terminalTool.run({
+        command: "printf 'private-a' > marker.txt; id -u; stat -c %a ."
+      }, { agent: a });
+      if (!first.ok) throw new Error(first.stderr || "first isolated worker failed");
+      const second = await terminalTool.run({
+        command: "id -u; stat -c %a ."
+      }, { agent: b });
+      if (!second.ok) throw new Error(second.stderr || "second isolated worker failed");
+      const uidA = Number(first.stdout.trim().split(/\s+/)[0]);
+      const modeA = first.stdout.trim().split(/\s+/)[1];
+      const uidB = Number(second.stdout.trim().split(/\s+/)[0]);
+      if (!Number.isSafeInteger(uidA) || !Number.isSafeInteger(uidB) || uidA === 0 || uidB === 0 || uidA === uidB) {
+        throw new Error("Swarm workers did not receive distinct unprivileged UIDs");
+      }
+      if (modeA !== "700") throw new Error("workspace permissions are not 0700");
+      const denied = await terminalTool.run({
+        command: "cat '/workspace/agents/" + a + "/marker.txt'"
+      }, { agent: b });
+      if (denied.ok || !/permission denied|cannot open/i.test(denied.stderr || "")) {
+        throw new Error("second worker could read the first worker's private workspace");
+      }
+      return "distinct non-root UIDs " + uidA + "/" + uidB + "; cross-workspace read denied";
+    } finally {
+      await Promise.all([a, b].map(async id => {
+        const cleanup = await terminalTool.cleanupWorkspace(id);
+        if (!cleanup.ok) throw new Error(cleanup.error || "isolated test workspace cleanup failed");
+      }));
+    }
+  }),
 
   await test("LLM live tool-call: terminal", async () => {
     const res = await post("/chat", {

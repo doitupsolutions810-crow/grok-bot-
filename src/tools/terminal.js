@@ -24,6 +24,9 @@ export function buildWorkspaceCleanupScript(workspaceAgent, {
     "target=" + quote(root + "/" + workspaceAgent),
     "base_real=",
     "target_real=",
+    "owner_name=" + quote("swarm-" + workspaceAgent.slice("swarm-".length)),
+    "owner_hash=$(printf '%s' " + quote(workspaceAgent) + " | sha256sum | cut -c1-8)",
+    'owner_uid=$((0x$owner_hash % 3000000000 + 100000))',
     'if [ -L "$base" ]; then echo "workspace root is a symlink" >&2; exit 90; fi',
     'if [ -e "$base" ]; then',
     '  [ -d "$base" ] || { echo "workspace root is not a directory" >&2; exit 91; }',
@@ -61,6 +64,14 @@ export function buildWorkspaceCleanupScript(workspaceAgent, {
     '  [ -e "$cancelfile" ] || continue',
     '  rm -f -- "$cancelfile"',
     "done",
+    'if getent passwd "$owner_name" >/dev/null 2>&1; then',
+    '  [ "$(id -u "$owner_name")" = "$owner_uid" ] || { echo "workspace account identity mismatch" >&2; exit 98; }',
+    '  pkill -KILL -u "$owner_uid" 2>/dev/null || true',
+    '  sleep 0.1',
+    '  if pgrep -u "$owner_uid" >/dev/null 2>&1; then echo "workspace processes did not stop" >&2; exit 99; fi',
+    '  userdel "$owner_name"',
+    '  groupdel "$owner_name" 2>/dev/null || true',
+    "fi",
     'if [ -n "$target_real" ]; then rm -rf --one-file-system -- "$target_real"; fi',
     'printf "%s\\n" "workspace cleanup verified"'
   ];
@@ -96,6 +107,8 @@ export function createTerminalTool({
       const container = (process.env.ALLOWED_TERMINAL_CONTAINERS || "grok-sandbox").split(",")[0].trim();
       const agent = String(ctx?.agent || "main");
       const slug = SWARM_WORKSPACE.test(agent) ? agent : agent.toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 32) || "main";
+      const isSwarmWorkspace = SWARM_WORKSPACE.test(agent);
+      const workspaceUser = isSwarmWorkspace ? "swarm-" + agent.slice("swarm-".length) : "";
       const home = safeRoot + "/" + slug;
       const id = String(uuid()).replace(/[^A-Za-z0-9-]/g, "").slice(0, 64);
       if (!id) return { ok: false, cwd: home, stdout: "", stderr: "could not create a safe command id" };
@@ -114,8 +127,27 @@ export function createTerminalTool({
         'case "$home_real/" in "$base_real/' + slug + '/"*) ;; *) echo "workspace escapes its root" >&2; exit 96;; esac',
         '[ "$home_real" = "$base_real/' + slug + '" ] || exit 97',
         "export home_real"
-      ].join("; ");
-      const inner = 'cd "$home_real" && ' + command;
+      ].join("; ") + (userSetup ? "; " + userSetup : "");
+      const userSetup = isSwarmWorkspace ? [
+        "user_hash=$(printf '%s' " + quote(agent) + " | sha256sum | cut -c1-8)",
+        "uid=$((0x$user_hash % 3000000000 + 100000))",
+        "username=" + quote(workspaceUser),
+        'if getent passwd "$username" >/dev/null 2>&1; then',
+        '  [ "$(id -u "$username")" = "$uid" ] || { echo "workspace UID identity mismatch" >&2; exit 98; }',
+        "else",
+        '  if getent passwd "$uid" >/dev/null 2>&1; then echo "workspace UID collision" >&2; exit 99; fi',
+        '  groupadd --gid "$uid" "$username" || exit 100',
+        '  useradd --uid "$uid" --gid "$uid" --no-create-home --home-dir "$home" --shell /usr/sbin/nologin "$username" || exit 101',
+        "fi",
+        'chown "$uid:$uid" "$home_real" || exit 102',
+        'chmod 0700 "$home_real" || exit 103',
+        'command -v runuser >/dev/null 2>&1 || { echo "runuser is required for isolated Swarm jobs" >&2; exit 104; }'
+      ].join("; ") : "";
+      const inner = isSwarmWorkspace
+        ? 'cd "$home_real" && exec runuser -u ' + quote(workspaceUser) +
+          ' -- env HOME="$home_real" USER=' + quote(workspaceUser) +
+          ' LOGNAME=' + quote(workspaceUser) + " sh -lc " + quote(command)
+        : 'cd "$home_real" && ' + command;
       const wrapped = prepare + "; if [ -e " + qCancel + " ]; then rm -f -- " + qCancel + "; exit 143; fi; " +
         "(setsid sh -lc " + quote(inner) + " & child=$!; printf '%s' \"$child\" > " + qPid + "; " +
         "if [ -e " + qCancel + " ]; then /bin/kill -TERM -- \"-$child\" 2>/dev/null || true; fi; " +

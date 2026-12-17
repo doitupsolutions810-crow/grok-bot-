@@ -5,6 +5,10 @@ on:
   pull_request:
   workflow_dispatch:
 
+concurrency:
+  group: grok-swarm-${{ github.event.pull_request.head.ref || github.ref_name }}
+  cancel-in-progress: true
+
 jobs:
   swarm-contracts:
     runs-on: ubuntu-24.04
@@ -13,8 +17,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
+      - name: Install runtime dependencies for lifecycle tests
+        run: npm install --omit=dev
       - name: Syntax check signed swarm bridge
-        run: node --check src/server.js && node --check src/swarm/executor.js && node --check src/tools/terminal.js
+        run: node --check src/server.js && node --check src/boot/docker.js && node --check src/swarm/executor.js && node --check src/tools/terminal.js && node --check src/swarm/workspace-lifecycle.js && node --check browser-service/computer.js
       - name: Swarm evidence and failure-gate tests
         run: npm run test:swarm
 
@@ -23,7 +29,7 @@ jobs:
     timeout-minutes: 90
     env:
       LLM_MODEL: qwen2.5:3b
-      MODELS_REQUIRED: qwen2.5:3b,nomic-embed-text
+      MODELS_REQUIRED: qwen2.5:3b
       BOOT_STRICT: "true"
     steps:
       - uses: actions/checkout@v4
@@ -32,6 +38,9 @@ jobs:
         run: |
           docker compose config --quiet
           docker compose --profile full config --quiet
+
+      - name: Provision external Swarm integration network for CI
+        run: docker network create "${SWARM_INTEGRATION_NETWORK:-swarm-integration}" || docker network inspect "${SWARM_INTEGRATION_NETWORK:-swarm-integration}" >/dev/null
 
       - name: Bring up the full live stack
         run: docker compose up -d --build

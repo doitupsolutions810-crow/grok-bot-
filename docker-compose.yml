@@ -31,7 +31,7 @@ services:
       OLLAMA_URL: http://ollama:11434
       LLM_MODEL: ${LLM_MODEL:-qwen2.5:3b}
       MODELS_REQUIRED: ${MODELS_REQUIRED:-qwen2.5:3b,nomic-embed-text}
-      BROWSER_WS: ws://browser:3000
+      BROWSER_WS: http://browser:3000
       ALLOWED_TERMINAL_CONTAINERS: grok-sandbox
       BOOT_STRICT: ${BOOT_STRICT:-true}
       # Governor (Avrone) — health-gated parallelism
@@ -58,6 +58,14 @@ services:
       SWARM_EXECUTOR_CODER_TOKEN: ${SWARM_EXECUTOR_CODER_TOKEN:-}
       SWARM_EXECUTOR_TESTER_TOKEN: ${SWARM_EXECUTOR_TESTER_TOKEN:-}
       SWARM_EXECUTOR_GOVERNANCE_TOKEN: ${SWARM_EXECUTOR_GOVERNANCE_TOKEN:-}
+      SWARM_WORKSPACE_DB: /app/data/swarm-workspaces.sqlite3
+      SWARM_WORKSPACE_RETENTION_DAYS: ${SWARM_WORKSPACE_RETENTION_DAYS:-7}
+      SWARM_WORKSPACE_CLEANUP_INTERVAL_MS: ${SWARM_WORKSPACE_CLEANUP_INTERVAL_MS:-60000}
+      SWARM_WORKSPACE_CLEANUP_LEASE_MS: ${SWARM_WORKSPACE_CLEANUP_LEASE_MS:-120000}
+      SWARM_WORKSPACE_HEARTBEAT_MS: ${SWARM_WORKSPACE_HEARTBEAT_MS:-20000}
+      SWARM_WORKSPACE_STALE_INSTANCE_MS: ${SWARM_WORKSPACE_STALE_INSTANCE_MS:-120000}
+      SWARM_WORKSPACE_CLEANUP_BATCH: ${SWARM_WORKSPACE_CLEANUP_BATCH:-20}
+      SWARM_WORKSPACE_ACK_TOKEN: ${SWARM_WORKSPACE_ACK_TOKEN:-}
       SWARM_DEFAULT_REPOSITORY: ${SWARM_DEFAULT_REPOSITORY:-}
       SWARM_DEFAULT_BRANCH: ${SWARM_DEFAULT_BRANCH:-}
     volumes:
@@ -77,13 +85,23 @@ services:
     # GPU: uncomment deploy.resources.devices [driver: nvidia, count: all, capabilities: [gpu]]
 
   browser:
-    image: mcr.microsoft.com/playwright:v1.64.1-jammy
+    build:
+      context: .
+      dockerfile: browser-service/Dockerfile
+    image: grok-browser:local
     container_name: grok-browser
     restart: unless-stopped
     command: node /app/computer.js
+    environment:
+      PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
     volumes:
-      - ./browser-service/computer.js:/app/computer.js:ro
       - browser_profile:/profile        # logins + cookies persist across restarts & bots
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/json/version').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+      start_period: 10s
 
   whisper:
     image: onerahmet/whisper-asr-webservice:latest

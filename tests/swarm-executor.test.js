@@ -69,7 +69,7 @@ test("coordinator claim validation rejects wrong response identity, expiry, and 
 test("coordinator claim validation rejects malformed identities before network access", async () => {
   let calls = 0;
   const base = {
-    coordinatorUrl: "http://coordinator:4100", role: "tester", jobId: "job-1",
+    coordinatorUrl: "http://coordinator:4100", role: "tester", jobId: "job-1", tenant: "test-tenant",
     workerId: "tester-1", claimToken: "c".repeat(40), coordinatorToken: "r".repeat(40),
     fetchImpl: async () => { calls++; throw new Error("must not call"); }
   };

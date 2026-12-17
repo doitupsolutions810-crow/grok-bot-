@@ -93,15 +93,77 @@ async function ensureModel(model, log) {
   log(`[boot] Model pull requested: ${model}`);
 }
 
+async function sandboxExec(container, command) {
+  const execution = await container.exec({
+    Cmd: ["sh", "-lc", command],
+    AttachStdout: true,
+    AttachStderr: true
+  });
+  const stream = await execution.start({ hijack: true, stdin: false });
+  await new Promise((resolve, reject) => {
+    stream.on("data", () => {});
+    stream.on("end", resolve);
+    stream.on("error", reject);
+  });
+  const result = await execution.inspect();
+  return result.ExitCode;
+}
+
+async function provisionSandboxTools(container, log) {
+  const required = [
+    "getent", "id", "groupadd", "useradd", "userdel", "groupdel",
+    "runuser", "sed", "stat", "realpath", "sha256sum", "setsid",
+    "ps", "pgrep", "pkill", "cut"
+  ];
+  const check = required.map(name => "command -v " + name + " >/dev/null 2>&1").join(" && ");
+  try {
+    if (await sandboxExec(container, check) === 0) {
+      log("[boot] Sandbox account and process utilities ready");
+      return;
+    }
+  } catch { /* fresh sandbox or legacy image: install the required tools below */ }
+
+  log("[boot] Installing sandbox account, process and build utilities...");
+  const install = [
+    "set -eu",
+    "apt-get update -qq",
+    "DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends passwd util-linux procps sed coreutils findutils git curl ca-certificates python3 build-essential",
+    "rm -rf /var/lib/apt/lists/*"
+  ].join(" && ");
+  const exitCode = await sandboxExec(container, install);
+  if (exitCode !== 0) throw new Error("sandbox utility installation failed with exit code " + exitCode);
+  if (await sandboxExec(container, check) !== 0) {
+    throw new Error("sandbox account/process utilities remain unavailable after installation");
+  }
+  log("[boot] Sandbox account and process utilities installed and verified");
+}
 async function ensureSandbox(docker, log) {
   const name = "grok-sandbox";
   const containers = await docker.listContainers({ all: true });
-  const existing = containers.find(c => c.Names.includes(`/${name}`));
+  let existing = containers.find(c => c.Names.includes(`/${name}`));
+  if (existing) {
+    const current = docker.getContainer(existing.Id);
+    const details = await current.inspect();
+    const capabilities = new Set(details.HostConfig?.CapAdd || []);
+    const requiredCapabilities = ["CHOWN", "SETUID", "SETGID", "KILL"];
+    const hasWorkspaceVolume = (details.Mounts || []).some(m =>
+      m.Type === "volume" && m.Name === "grok_workspace" && m.Destination === "/workspace"
+    );
+    const hasHardening = (details.HostConfig?.CapDrop || []).includes("ALL")
+      && (details.HostConfig?.SecurityOpt || []).includes("no-new-privileges:true");
+    const compatible = requiredCapabilities.every(cap => capabilities.has(cap))
+      && hasWorkspaceVolume && hasHardening;
+    if (!compatible) {
+      log("[boot] Replacing legacy sandbox with the per-job UID isolation profile; persistent workspace volume is retained");
+      await current.remove({ force: true, v: false });
+      existing = null;
+    }
+  }
   if (!existing) {
     // First boot: the sandbox image may not be on the host yet — pull-on-demand
     // instead of failing the boot with a 404.
     await ensureImage(docker, "ubuntu:24.04", log);
-    // Hardened sandbox: no caps, no new privileges, pids/tmp limits, and the
+    // Hardened sandbox: only ownership, UID/GID switching and process-signal caps, no new privileges, pids/tmp limits, and the
     // shared grok_workspace NAMED volume (container paths don't work in Binds —
     // they resolve on the HOST, so we use a named volume managed by Docker).
     await docker.createContainer({
@@ -111,7 +173,7 @@ async function ensureSandbox(docker, log) {
       HostConfig: {
         AutoRemove: false,
         CapDrop: ["ALL"],
-        CapAdd: ["CHOWN", "SETUID", "SETGID"],
+        CapAdd: ["CHOWN", "SETUID", "SETGID", "KILL"],
         SecurityOpt: ["no-new-privileges:true"],
         Memory: 512 * 1024 * 1024,
         PidsLimit: 256,
@@ -121,9 +183,10 @@ async function ensureSandbox(docker, log) {
     }).then(c => c.start());
     log(`[boot] Created hardened terminal sandbox: ${name} (workspace: grok_workspace volume)`);
   } else if (existing.State !== "running") {
-    await docker.getContainer(existing.Id).start().catch(() => {});
+    await docker.getContainer(existing.Id).start();
     log(`[boot] Resumed terminal sandbox: ${name}`);
   }
+  await provisionSandboxTools(docker.getContainer(name), log);
 }
 
 async function ensurePlugins(docker, log) {

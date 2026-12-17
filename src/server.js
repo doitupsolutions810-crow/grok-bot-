@@ -22,8 +22,39 @@ import { skillTools, playbookTools } from "./tools/skills.js";
 import { startXTrigger } from "./tools/xtrigger.js";
 import { traceTools } from "./observability/traces.js";
 import { createSwarmExecutor, readPrivateKey, tokenMatches, validateCoordinatorClaim } from "./swarm/executor.js";
+import { WorkspaceLifecycle, WorkspaceConflictError } from "./swarm/workspace-lifecycle.js";
 
 const PORT = process.env.PORT || 3000;
+
+function boundedInt(name, fallback, min, max) {
+  const value = Number(process.env[name]);
+  return Number.isSafeInteger(value) && value >= min && value <= max ? value : fallback;
+}
+
+function startWorkspaceMaintenance(lifecycle) {
+  const startup = lifecycle.recoverInterrupted();
+  if (startup.recovered) console.warn("[swarm] recovered interrupted workspaces:", startup.recovered);
+  lifecycle.startHeartbeat(boundedInt("SWARM_WORKSPACE_HEARTBEAT_MS", 20_000, 1000, 60_000));
+  const timer = setInterval(async () => {
+    try {
+      const recovery = lifecycle.recoverInterrupted();
+      const cleanup = await lifecycle.cleanupEligible(
+        workspaceAgent => terminalTool.cleanupWorkspace(workspaceAgent),
+        { limit: boundedInt("SWARM_WORKSPACE_CLEANUP_BATCH", 20, 1, 100) }
+      );
+      if (recovery.recovered || cleanup.claimed || cleanup.failed.length) {
+        console.log("[swarm] workspace maintenance", JSON.stringify({
+          recovered: recovery.recovered, claimed: cleanup.claimed,
+          expired: cleanup.expired.length, failed: cleanup.failed.length
+        }));
+      }
+    } catch (error) {
+      console.warn("[swarm] workspace maintenance deferred:", String(error?.message || error).slice(0, 400));
+    }
+  }, boundedInt("SWARM_WORKSPACE_CLEANUP_INTERVAL_MS", 60_000, 5000, 3_600_000));
+  timer.unref?.();
+  return timer;
+}
 
 async function main() {
   // 1. Connect to the host's Docker installation (real socket / socket-proxy)
@@ -51,25 +82,37 @@ async function main() {
   // 5. Wrap everything with the hash-chained trace ledger (ctx passes through)
   const tools = traceTools([...baseTools, ...mcp]);
 
-  // 5a. Optional signed Swarm execution bridge. It stays disabled until an
-  // operator mounts the pinned Ed25519 private key and configures the executor ID.
+  // 5a. Signed Swarm executor plus durable workspace lifecycle. A missing
+  // signing key disables both execution and automatic deletion.
   let swarmExecutor = null;
+  let workspaceLifecycle = null;
   try {
     const privateKeyPem = readPrivateKey(process.env.SWARM_EXECUTOR_PRIVATE_KEY_FILE || "");
     if (privateKeyPem && process.env.SWARM_EXECUTOR_ID) {
+      const executorId = process.env.SWARM_EXECUTOR_ID;
+      const lifecycle = new WorkspaceLifecycle({
+        dbPath: process.env.SWARM_WORKSPACE_DB || "/app/data/swarm-workspaces.sqlite3",
+        retentionMs: boundedInt("SWARM_WORKSPACE_RETENTION_DAYS", 7, 1, 3650) * 24 * 60 * 60 * 1000,
+        cleanupLeaseMs: boundedInt("SWARM_WORKSPACE_CLEANUP_LEASE_MS", 120_000, 10_000, 900_000),
+        staleInstanceMs: boundedInt("SWARM_WORKSPACE_STALE_INSTANCE_MS", 120_000, 30_000, 900_000),
+        executorId, privateKeyPem
+      });
       swarmExecutor = createSwarmExecutor({
-        tools, runAgent,
-        executorId: process.env.SWARM_EXECUTOR_ID,
-        privateKeyPem,
+        tools, runAgent, executorId, privateKeyPem, workspaceLifecycle: lifecycle,
         defaultRepository: process.env.SWARM_DEFAULT_REPOSITORY || "",
         defaultBranch: process.env.SWARM_DEFAULT_BRANCH || "",
         maxConcurrency: Number(process.env.SWARM_EXECUTOR_MAX_CONCURRENCY || 4)
       });
-      console.log("[swarm] signed specialist execution bridge configured");
+      workspaceLifecycle = lifecycle;
+      startWorkspaceMaintenance(workspaceLifecycle);
+      console.log("[swarm] signed specialist execution and evidence-protected workspace retention configured");
     } else {
-      console.log("[swarm] specialist execution bridge disabled: signing key or executor ID missing");
+      console.log("[swarm] specialist execution and workspace cleanup disabled: signing key or executor ID missing");
     }
   } catch (error) {
+    workspaceLifecycle?.close();
+    workspaceLifecycle = null;
+    swarmExecutor = null;
     console.warn("[swarm] specialist execution bridge disabled:", error.message);
   }
 
@@ -107,7 +150,7 @@ async function main() {
       return res.status(400).json({ error: "jobId, workerId, and claimToken are required" });
     }
     if (!swarmExecutor) return res.status(503).json({ error: "signed specialist executor is not configured" });
-    const coordinatorUrl = (process.env.SWARM_COORDINATOR_URL || "").replace(/\\/+$/, "");
+    const coordinatorUrl = (process.env.SWARM_COORDINATOR_URL || "").replace(/\/+$/, "");
     const coordinatorToken = String(req.headers["x-swarm-coordinator-token"] || "");
     if (!coordinatorUrl || coordinatorToken.length < 32 || coordinatorToken.length > 512) {
       return res.status(503).json({ error: "coordinator claim-validation bridge is not configured" });
@@ -129,6 +172,38 @@ async function main() {
       if (!res.writableEnded) return res.status(result.status).json(result.body);
     } catch (error) {
       if (!res.writableEnded) return res.status(controller.signal.aborted ? 409 : 503).json({ error: error.message || "specialist execution bridge unavailable" });
+    }
+  });
+  const workspaceAckAuthorized = req => {
+    const expected = process.env.SWARM_WORKSPACE_ACK_TOKEN || "";
+    const authorization = String(req.headers.authorization || "");
+    const match = /^Bearer ([A-Za-z0-9._~+\/-]{32,512})$/.exec(authorization);
+    return tokenMatches(expected, match?.[1]);
+  };
+  app.post("/api/swarm/workspaces/acknowledge", (req, res) => {
+    if (!workspaceLifecycle) return res.status(503).json({ error: "workspace lifecycle is not configured" });
+    if (!workspaceAckAuthorized(req)) return res.status(401).json({ error: "unauthorized coordinator receipt" });
+    const body = req.body || {};
+    try {
+      const receipt = workspaceLifecycle.acknowledge({
+        tenant: body.tenant, jobId: body.jobId,
+        evidenceSignature: body.evidence_signature, evidenceDigest: body.evidence_digest
+      });
+      return res.status(200).json(receipt);
+    } catch (error) {
+      const status = error instanceof WorkspaceConflictError ? 409 : 422;
+      return res.status(status).json({ error: String(error?.message || error).slice(0, 300) });
+    }
+  });
+  app.get("/api/swarm/workspaces/:jobId", (req, res) => {
+    if (!workspaceLifecycle) return res.status(503).json({ error: "workspace lifecycle is not configured" });
+    if (!workspaceAckAuthorized(req)) return res.status(401).json({ error: "unauthorized coordinator request" });
+    try {
+      const record = workspaceLifecycle.get({ tenant: req.query.tenant, jobId: req.params.jobId });
+      if (!record) return res.status(404).json({ error: "workspace job not found" });
+      return res.status(200).json(record);
+    } catch (error) {
+      return res.status(422).json({ error: String(error?.message || error).slice(0, 300) });
     }
   });
   app.use("/api", makeRouter({ tools, docker }));

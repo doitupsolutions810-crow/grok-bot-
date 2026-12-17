@@ -115,19 +115,6 @@ export function createTerminalTool({
       const pidFile = safeTemp + "/grok-swarm-" + slug + "-" + id + ".pid";
       const cancelFile = safeTemp + "/grok-swarm-" + slug + "-" + id + ".cancel";
       const qHome = quote(home), qPid = quote(pidFile), qCancel = quote(cancelFile);
-      const prepare = [
-        "base=" + quote(safeRoot),
-        'if [ -L "$base" ]; then echo "workspace root is a symlink" >&2; exit 90; fi',
-        'mkdir -p -- "$base" || exit 91',
-        'base_real=$(realpath -e -- "$base") || exit 92',
-        "home=" + qHome,
-        'if [ -L "$home" ]; then echo "workspace path is a symlink" >&2; exit 93; fi',
-        'if [ ! -e "$home" ]; then mkdir -m 0700 -- "$home" || exit 94; fi',
-        'home_real=$(realpath -e -- "$home") || exit 95',
-        'case "$home_real/" in "$base_real/' + slug + '/"*) ;; *) echo "workspace escapes its root" >&2; exit 96;; esac',
-        '[ "$home_real" = "$base_real/' + slug + '" ] || exit 97',
-        "export home_real"
-      ].join("; ") + (userSetup ? "; " + userSetup : "");
       const userSetup = isSwarmWorkspace ? [
         "user_hash=$(printf '%s' " + quote(agent) + " | sha256sum | cut -c1-8)",
         "uid=$((0x$user_hash % 3000000000 + 100000))",
@@ -143,6 +130,19 @@ export function createTerminalTool({
         'chmod 0700 "$home_real" || exit 103',
         'command -v runuser >/dev/null 2>&1 || { echo "runuser is required for isolated Swarm jobs" >&2; exit 104; }'
       ].join("; ") : "";
+      const prepare = [
+        "base=" + quote(safeRoot),
+        'if [ -L "$base" ]; then echo "workspace root is a symlink" >&2; exit 90; fi',
+        'mkdir -p -- "$base" || exit 91',
+        'base_real=$(realpath -e -- "$base") || exit 92',
+        "home=" + qHome,
+        'if [ -L "$home" ]; then echo "workspace path is a symlink" >&2; exit 93; fi',
+        'if [ ! -e "$home" ]; then mkdir -m 0700 -- "$home" || exit 94; fi',
+        'home_real=$(realpath -e -- "$home") || exit 95',
+        'case "$home_real/" in "$base_real/' + slug + '/"*) ;; *) echo "workspace escapes its root" >&2; exit 96;; esac',
+        '[ "$home_real" = "$base_real/' + slug + '" ] || exit 97',
+        "export home_real"
+      ].join("; ") + (userSetup ? "; " + userSetup : "");
       const inner = isSwarmWorkspace
         ? 'cd "$home_real" && exec runuser -u ' + quote(workspaceUser) +
           ' -- env HOME="$home_real" USER=' + quote(workspaceUser) +

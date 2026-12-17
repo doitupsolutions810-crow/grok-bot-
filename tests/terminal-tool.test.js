@@ -35,6 +35,13 @@ test("Swarm workspace identifiers map exactly to one per-job directory and marke
   const result = await tool.run({ command: "pwd" }, { agent: swarmId });
   assert.equal(result.cwd, "/workspace/agents/" + swarmId);
   assert.ok(calls[0][4].includes("grok-swarm-" + swarmId + "-swarm-command-1.pid"));
+  assert.ok(calls[0][4].includes('useradd --uid "$uid" --gid "$uid"'));
+  assert.ok(calls[0][4].includes('chown "$uid:$uid" "$home_real"'));
+  assert.ok(calls[0][4].includes("chmod 0700"));
+  assert.ok(calls[0][4].includes("runuser -u 'swarm-" + swarmId.slice("swarm-".length) + "'"));
+  assert.ok(calls[0][4].includes('HOME="$home_real"'));
+  const parsed = spawnSync("sh", ["-n", "-c", calls[0][4]], { encoding: "utf8" });
+  assert.equal(parsed.status, 0, parsed.stderr);
 });
 
 test("terminal cancellation kills only the command's marker-scoped remote process group", async () => {
@@ -120,6 +127,10 @@ test("cleanup script scopes PID and cancellation markers to one job and refuses 
   assert.ok(script.includes("'/var/lib/crow workspaces'"));
   assert.ok(script.includes("grok-swarm-" + swarmId + "-*.pid"));
   assert.ok(script.includes("grok-swarm-" + swarmId + "-*.cancel"));
+  assert.ok(script.includes("pkill -KILL -u \"$owner_uid\""));
+  assert.ok(script.includes("pgrep -u \"$owner_uid\""));
+  assert.ok(script.includes('userdel "$owner_name"'));
+  assert.ok(script.includes('groupdel "$owner_name"'));
   assert.ok(script.includes('[ -L "$base" ]'));
   assert.ok(script.includes('[ -L "$target" ]'));
   assert.ok(script.includes('realpath -e -- "$target"'));

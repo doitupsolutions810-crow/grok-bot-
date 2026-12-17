@@ -58,6 +58,10 @@ test("terminal cancellation kills only the command's marker-scoped remote proces
   assert.ok(calls[1].args[4].includes("grok-swarm-" + slug + "-cancel-fixed-id.cancel"));
   assert.match(calls[1].args[4], /kill -TERM/);
   assert.match(calls[1].args[4], /kill -KILL/);
+  assert.match(calls[1].args[4], /realpath -e/);
+  assert.match(calls[1].args[4], /readlink -f -- \\"\\/proc\\/\$p\\/cwd\\"/);
+  assert.match(calls[1].args[4], /pgid2/);
+  assert.match(calls[1].args[4], /target/);
 });
 
 test("terminal timeout also requests remote process-group cleanup", async () => {

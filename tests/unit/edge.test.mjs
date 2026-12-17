@@ -2428,3 +2428,12 @@ test("eureka board: an empty-board status and a guess about missing commands are
     "There are no rate limits on POST /api/agents: 500 requests in 2 s all returned 201.",
   ]) assert.equal(D.isFinding(s), true, s);
 });
+
+test("Dockerfile: the MCP filesystem server install retries once (upstream publish race, CI 50131312517)", async () => {
+  const fs = await import("node:fs");
+  const df = fs.readFileSync(new URL("../../Dockerfile", import.meta.url), "utf8");
+  const run = df.split(/\n(?=RUN |COPY |FROM |WORKDIR |ENV |CMD |EXPOSE |USER )/).find(l => l.includes("server-filesystem") && l.startsWith("RUN"));
+  assert.ok(run, "install step present");
+  assert.equal((run.match(/npm install -g @modelcontextprotocol\/server-filesystem/g) || []).length, 2, "install retried once");
+  assert.match(run, /\|\|\s*\(.*sleep\s+\d+/s);
+});

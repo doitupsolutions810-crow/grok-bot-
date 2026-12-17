@@ -116,6 +116,7 @@ export function createTerminalTool({
       const cancelFile = safeTemp + "/grok-swarm-" + slug + "-" + id + ".cancel";
       const qHome = quote(home), qPid = quote(pidFile), qCancel = quote(cancelFile);
       const userSetup = isSwarmWorkspace ? [
+        'command -v getent >/dev/null 2>&1 && command -v id >/dev/null 2>&1 && command -v groupadd >/dev/null 2>&1 && command -v useradd >/dev/null 2>&1 && command -v runuser >/dev/null 2>&1 || { echo "account isolation tools are missing" >&2; exit 97; }',
         "user_hash=$(printf '%s' " + quote(agent) + " | sha256sum | cut -c1-8)",
         "uid=$((0x$user_hash % 3000000000 + 100000))",
         "username=" + quote(workspaceUser),
@@ -128,7 +129,6 @@ export function createTerminalTool({
         "fi",
         'chown "$uid:$uid" "$home_real" || exit 102',
         'chmod 0700 "$home_real" || exit 103',
-        'command -v runuser >/dev/null 2>&1 || { echo "runuser is required for isolated Swarm jobs" >&2; exit 104; }'
       ].join("; ") : "";
       const prepare = [
         "base=" + quote(safeRoot),

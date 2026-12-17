@@ -13,6 +13,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
+      - name: Install runtime dependencies for lifecycle tests
+        run: npm install --omit=dev
       - name: Syntax check signed swarm bridge
         run: node --check src/server.js && node --check src/swarm/executor.js && node --check src/tools/terminal.js && node --check src/swarm/workspace-lifecycle.js
       - name: Swarm evidence and failure-gate tests

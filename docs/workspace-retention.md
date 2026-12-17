@@ -43,6 +43,7 @@ The same acknowledgement token is required. The route returns the stored manifes
 
 - Workspaces are isolated by tenant/job identity. A completed job identity cannot be reused.
 - Each Swarm workspace is owned by a deterministic per-job Linux UID/GID and mode `0700`; commands run through `runuser` without container-root privileges. Shared-container peers cannot traverse another job's directory.
+- PID and cancellation markers are stored under `/run/grok-swarm-markers/<workspace-id>`, root-owned with mode `0700`; they never sit in world-writable `/tmp`. Peers cannot list, read, replace or pre-create another job's cancellation marker.
 - The worker persists and verifies signed terminal evidence before replying.
 - Retention starts from the terminal timestamp; the default is seven days.
 - Cleanup is eligible only after both conditions hold: retention has elapsed and the exact evidence digest/signature has been acknowledged.

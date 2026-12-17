@@ -246,8 +246,8 @@ export function createTerminalTool({
         const killScript =
           "base=" + quote(safeRoot) + "; home=" + qHome + "; " + markerSetup +
           "marker=" + qCancel + "; pidfile=" + qPid + "; " +
-          "if [ ! -L \"$base\" ] && [ ! -L \"$home\"" + markerPathGuard +
-          " ] && [ -f \"$pidfile\" ] && [ ! -L \"$pidfile\" ]; then " +
+          "if [ ! -L \"$base\" ] && [ ! -L \"$home\" ]" + markerPathGuard +
+          " && [ -f \"$pidfile\" ] && [ ! -L \"$pidfile\" ]; then " +
           "base_real=$(realpath -e -- \"$base\" 2>/dev/null || true); target=$(realpath -e -- \"$home\" 2>/dev/null || true); " +
           markerRealpaths +
           "expected=\"$base_real/" + slug + "\"; " + markerExpected +

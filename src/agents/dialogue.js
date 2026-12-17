@@ -138,6 +138,9 @@ NOT_A_FINDING.push(
   /^it\s+looks\s+like\s+you\s+(are|were)\b/i,
 );
 
+// CI 50053450904: "The terminal on the node will be crucial for running and debugging scripts…" (a forecast judgement)
+NOT_A_FINDING.push(/\b(will|would|should)\s+be\s+(crucial|essential|key|vital|critical|important|helpful|useful|invaluable|beneficial|instrumental)\b/i);
+
 // CI 49719329222: edge-critic filed "The `node.exec` command is not available…" without ever calling it
 // (the Lattice shows only a nudge). A claim that a tool is missing stands only if that agent's own call
 // to it recently failed.
@@ -294,9 +297,12 @@ export function ownTurn(text, roster = []) {
   const names = ["human", "user", "assistant", "system", ...roster.flatMap(a => [a?.id, a?.name])]
     .filter(Boolean).map(n => String(n).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   const re = new RegExp(`^\\s*(?:\\*\\*)?(?:${names.join("|")})(?:\\*\\*)?\\s*:`, "im");
-  const m = re.exec(t);
-  if (!m) return t.trim();
-  return t.slice(0, m.index).trim();
+  // CI 50053450904: grok-engineer wrote "…using the terminal on the node. edge-critic: I have executed the
+  // commands…", a teammate's turn forged after a sentence end on the same line
+  const mid = new RegExp(`(?<=[.!?])\\s+(?:\\*\\*)?(?:${names.join("|")})(?:\\*\\*)?\\s*:\\s`, "i");
+  const cuts = [re.exec(t)?.index, mid.exec(t)?.index].filter(i => i !== undefined);
+  if (!cuts.length) return t.trim();
+  return t.slice(0, Math.min(...cuts)).trim();
 }
 
 // Seen live (CI 49715915986): grok-main wrote "Grok Main, I think testing file upload limits is…",

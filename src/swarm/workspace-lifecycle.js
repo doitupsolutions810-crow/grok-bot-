@@ -3,7 +3,7 @@ import {
   createHash, createPrivateKey, createPublicKey, randomUUID, sign, verify
 } from "node:crypto";
 import { chmodSync, closeSync, constants as fsConstants, lstatSync, mkdirSync, openSync } from "node:fs";
-import { dirname, isAbsolute, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { canonicalJson } from "./executor.js";
 
 const FINAL_STATES = new Set(["completed", "failed", "cancelled"]);
@@ -50,13 +50,26 @@ export class WorkspaceLifecycle {
     this.publicKey = createPublicKey(this.privateKey);
 
     const parent = dirname(this.dbPath);
-    mkdirSync(parent, { recursive: true, mode: 0o700 });
-    for (let current = parent; ; current = dirname(current)) {
-      const info = lstatSync(current);
+    // Walk from the filesystem root. Never let recursive mkdir follow a known
+    // symlink and create a child outside the requested private data path.
+    let current = "/";
+    for (const component of parent.split("/").filter(Boolean)) {
+      current = join(current, component);
+      let info;
+      try {
+        info = lstatSync(current);
+      } catch (error) {
+        if (error?.code !== "ENOENT") throw error;
+        try {
+          mkdirSync(current, { mode: 0o700 });
+        } catch (createError) {
+          if (createError?.code !== "EEXIST") throw createError;
+        }
+        info = lstatSync(current);
+      }
       if (info.isSymbolicLink() || !info.isDirectory()) {
         throw new Error("workspace lifecycle database path may not contain symlinks or non-directories");
       }
-      if (current === dirname(current)) break;
     }
 
     // Set a private process umask before SQLite can create WAL/SHM sidecars.

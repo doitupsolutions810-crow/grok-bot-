@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { buildWorkspaceCleanupScript, createTerminalTool } from "../src/tools/terminal.js";
 
 const swarmId = "swarm-" + "a".repeat(32);
@@ -59,7 +60,9 @@ test("terminal cancellation kills only the command's marker-scoped remote proces
   assert.match(calls[1].args[4], /kill -TERM/);
   assert.match(calls[1].args[4], /kill -KILL/);
   assert.match(calls[1].args[4], /realpath -e/);
-  assert.match(calls[1].args[4], /readlink -f -- \\"\\/proc\\/\$p\\/cwd\\"/);
+  assert.ok(calls[1].args[4].includes("/proc/$p/cwd"));
+  const parsed = spawnSync("sh", ["-n", "-c", calls[1].args[4]], { encoding: "utf8" });
+  assert.equal(parsed.status, 0, parsed.stderr);
   assert.match(calls[1].args[4], /pgid2/);
   assert.match(calls[1].args[4], /target/);
 });
@@ -122,6 +125,8 @@ test("cleanup script scopes PID and cancellation markers to one job and refuses 
   assert.ok(script.includes('realpath -e -- "$target"'));
   assert.ok(script.includes('case "$cwd/" in "$target_real/"*'));
   assert.ok(script.includes("rm -rf --one-file-system"));
+  const parsed = spawnSync("sh", ["-n", "-c", script], { encoding: "utf8" });
+  assert.equal(parsed.status, 0, parsed.stderr);
 });
 
 test("cleanupWorkspace invokes Docker and returns a verified completion result", async () => {

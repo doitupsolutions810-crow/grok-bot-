@@ -149,15 +149,21 @@ test("cleanup script rejects foreign, malformed and traversal workspace identiti
   assert.throws(() => buildWorkspaceCleanupScript("job-a"), /generated tenant\/job/);
   assert.throws(() => buildWorkspaceCleanupScript("swarm-../../etc"), /generated tenant\/job/);
   assert.throws(() => buildWorkspaceCleanupScript(swarmId, { workspaceRoot: "relative/path" }), /absolute/);
+  assert.throws(() => buildWorkspaceCleanupScript(swarmId, { markerRoot: "relative/path" }), /absolute/);
 });
 
-test("cleanup script scopes PID and cancellation markers to one job and refuses symlink paths", () => {
+test("cleanup script scopes PID and cancellation markers to a root-private job directory", () => {
+  const markerRoot = "/run/marker root";
   const script = buildWorkspaceCleanupScript(swarmId, {
-    workspaceRoot: "/var/lib/crow workspaces", tempRoot: "/tmp"
+    workspaceRoot: "/var/lib/crow workspaces", markerRoot
   });
   assert.ok(script.includes("'/var/lib/crow workspaces'"));
+  assert.ok(script.includes("'" + markerRoot + "'"));
+  assert.ok(script.includes("'" + markerRoot + "/" + swarmId + "'"));
   assert.ok(script.includes("grok-swarm-" + swarmId + "-*.pid"));
   assert.ok(script.includes("grok-swarm-" + swarmId + "-*.cancel"));
+  assert.ok(script.includes('stat -c %a -- "$marker_dir_real"'));
+  assert.ok(script.includes('pgrep -g "$pid" -u "$owner_uid"'));
   assert.ok(script.includes("pkill -KILL -u \"$owner_uid\""));
   assert.ok(script.includes("pgrep -u \"$owner_uid\""));
   assert.ok(script.includes('runuser -u "$owner_name" -- rm -rf'));
@@ -165,8 +171,8 @@ test("cleanup script scopes PID and cancellation markers to one job and refuses 
   assert.ok(script.includes('groupdel "$owner_name"'));
   assert.ok(script.includes('[ -L "$base" ]'));
   assert.ok(script.includes('[ -L "$target" ]'));
+  assert.ok(script.includes('[ -L "$marker_dir" ]'));
   assert.ok(script.includes('realpath -e -- "$target"'));
-  assert.ok(script.includes('case "$cwd/" in "$target_real/"*'));
   assert.ok(script.includes("rm -rf --one-file-system"));
   const parsed = spawnSync("sh", ["-n", "-c", script], { encoding: "utf8" });
   assert.equal(parsed.status, 0, parsed.stderr);

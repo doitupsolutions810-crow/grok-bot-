@@ -113,6 +113,7 @@ export function createTerminalTool({
         'home_real=$(realpath -e -- "$home") || exit 95',
         'case "$home_real/" in "$base_real/' + slug + '/"*) ;; *) echo "workspace escapes its root" >&2; exit 96;; esac',
         '[ "$home_real" = "$base_real/' + slug + '" ] || exit 97'
+        "export home_real"
       ].join("; ");
       const inner = 'cd "$home_real" && ' + command;
       const wrapped = prepare + "; if [ -e " + qCancel + " ]; then rm -f -- " + qCancel + "; exit 143; fi; " +

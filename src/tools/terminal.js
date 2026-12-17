@@ -71,6 +71,7 @@ export function buildWorkspaceCleanupScript(workspaceAgent, {
     '  if pgrep -u "$owner_uid" >/dev/null 2>&1; then echo "workspace processes did not stop" >&2; exit 99; fi',
     '  userdel "$owner_name"',
     '  groupdel "$owner_name" 2>/dev/null || true',
+    'elif getent group "$owner_name" >/dev/null 2>&1; then groupdel "$owner_name" 2>/dev/null || true',
     "fi",
     'if [ -n "$target_real" ]; then rm -rf --one-file-system -- "$target_real"; fi',
     'printf "%s\\n" "workspace cleanup verified"'

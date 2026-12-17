@@ -2598,3 +2598,21 @@ test("mcp.remote: a refused or unreachable server says where real MCP reach is (
     if (prev === undefined) delete process.env.MCP_REMOTE_SERVERS; else process.env.MCP_REMOTE_SERVERS = prev;
   }
 });
+
+// ================= round 55: CI 50167157711 — "has been shared", "I've drafted the agenda" with no call that acts =================
+test("unbackedSuccess: drafted/shared/sent/tested claims, active or passive, need a tool call that acts", async () => {
+  const D = await import("../../src/agents/dialogue.js");
+  const talkOnly = [
+    { agent: "grok-main", kind: "tool_result", text: "team.knowledge: []", data: { tool: "team.knowledge", ok: true } },
+    { agent: "grok-main", kind: "tool_result", text: "team.say: sent", data: { tool: "team.say", ok: true } },
+  ];
+  for (const s of [
+    "The draft test plan for handling extremely large inputs has been shared with the team.",
+    "I've drafted the agenda for our meeting to discuss the test plan.",
+    "We have tested agent creation with a 300-character name.",
+    "The fix has now been verified on the node.",
+  ]) assert.equal(D.unbackedSuccess(s, "grok-main", talkOnly), true, s);
+  const acted = [...talkOnly, { agent: "grok-main", kind: "tool_result", text: "terminal: exit 0", data: { tool: "terminal", ok: true } }];
+  assert.equal(D.unbackedSuccess("I've drafted test_large_inputs.py and ran it: 3 passed.", "grok-main", acted), false);
+  assert.equal(D.unbackedSuccess("The board shows 4 eurekas from edge-critic.", "grok-main", talkOnly), false, "not a claim of work");
+});

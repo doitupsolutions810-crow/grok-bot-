@@ -231,7 +231,11 @@ export function untriedToolClaim(text, agent, recentEvents = null) {
 // CI 50135765536: grok-main filed "The system successfully created an agent." when its only tool call was
 // an invented mcp.filesystem.append_file. A claim that something was done needs a tool call of the agent's
 // own that worked; without one it is a story, not a finding.
-const DONE = /\b(successfully|i\s+have|i've|we\s+have|we've)\s+(created|added|installed|ran|run|executed|deployed|written|wrote|updated|built|fixed|patched|started|launched)\b/i;
+// CI 50167157711 (round 53 run): "The draft test plan… has been shared with the team" and "I've drafted the
+// agenda for our meeting…" when the only calls were team.knowledge and team.say: no plan, file or card
+// existed. Drafting, sharing, sending, testing and verifying are claims of work too, active or passive.
+const DONE_VERBS = "created|added|installed|ran|run|executed|deployed|written|wrote|updated|built|fixed|patched|started|launched|drafted|shared|sent|prepared|completed|finished|tested|verified|confirmed|scheduled|uploaded|saved|implemented";
+const DONE = new RegExp(`\\b(successfully|i\\s+have|i've|we\\s+have|we've|(has|have)\\s+(now\\s+)?been)\\s+(${DONE_VERBS})\\b`, "i");
 export function unbackedSuccess(text, agent, recentEvents = null) {
   if (!DONE.test(String(text ?? ""))) return false;
   let evs = recentEvents;

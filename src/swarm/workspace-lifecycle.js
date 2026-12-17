@@ -195,7 +195,7 @@ export class WorkspaceLifecycle {
       throw new TypeError("signed evidence signature failed Ed25519 verification");
     }
     const now = this.now();
-    const evidenceDigest = digest(json);
+    const evidenceDigest = "sha256:" + digest(json);
     const update = this.db.prepare(
       "UPDATE workspace_jobs SET status=?,updated_at=?,expires_at=?,evidence_json=?,evidence_signature=?,evidence_digest=? " +
       "WHERE job_key=? AND status='active' AND evidence_json IS NULL AND run_id=? AND role=?"

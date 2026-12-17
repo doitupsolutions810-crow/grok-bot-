@@ -117,13 +117,15 @@ export function createTerminalTool({
   execFileImpl = execFile,
   uuid = randomUUID,
   workspaceRoot = process.env.GROK_WORKSPACE_ROOT || "/workspace/agents",
-  tempRoot = "/tmp"
+  tempRoot = "/tmp",
+  markerRoot = "/run/grok-swarm-markers"
 } = {}) {
-  if (!isAbsolute(workspaceRoot) || !isAbsolute(tempRoot)) {
+  if (!isAbsolute(workspaceRoot) || !isAbsolute(tempRoot) || !isAbsolute(markerRoot)) {
     throw new TypeError("terminal paths must be absolute");
   }
   const safeRoot = workspaceRoot.replace(/\/+$/, "");
   const safeTemp = tempRoot.replace(/\/+$/, "");
+  const safeMarkerRoot = markerRoot.replace(/\/+$/, "");
   return {
     name: "terminal",
     description: "Run commands inside the agent's isolated persistent sandbox workspace. Swarm jobs receive a unique tenant/job path.",

@@ -99,6 +99,7 @@ test("Swarm cancellation validates UID and process-group identity after cwd chan
   assert.equal(calls.length, 2);
   assert.ok(calls[1].args[4].includes('stat -c %u -- "/proc/$p"'));
   assert.ok(calls[1].args[4].includes("expected_uid"));
+  assert.ok(calls[1].args[4].includes('pgrep -g "$p" -u "$expected_uid"'));
   assert.ok(calls[1].args[4].includes("pgid2"));
   const parsed = spawnSync("sh", ["-n", "-c", calls[1].args[4]], { encoding: "utf8" });
   assert.equal(parsed.status, 0, parsed.stderr);

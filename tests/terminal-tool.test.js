@@ -39,6 +39,11 @@ test("Swarm workspace identifiers map exactly to one per-job directory and marke
   assert.ok(calls[0][4].includes('chown "$uid:$uid" -- "$home_real"'));
   assert.ok(calls[0][4].includes("chmod 0700"));
   assert.ok(calls[0][4].includes('chmod 1777 -- "$base_real"'));
+  assert.ok(calls[0][4].includes("marker_root='/run/grok-swarm-markers'"));
+  assert.ok(calls[0][4].includes("marker_dir='/run/grok-swarm-markers/" + swarmId + "'"));
+  assert.ok(calls[0][4].includes('chmod 0700 -- "$marker_root_real"'));
+  assert.ok(calls[0][4].includes('chmod 0700 -- "$marker_dir_real"'));
+  assert.equal(calls[0][4].includes("/tmp/grok-swarm-" + swarmId), false);
   assert.ok(calls[0][4].includes("runuser -u"));
   assert.ok(calls[0][4].includes("s" + swarmId.slice("swarm-".length, "swarm-".length + 31)));
   assert.ok(calls[0][4].includes("UID_MAX 3000099999"));
@@ -101,6 +106,7 @@ test("Swarm cancellation validates UID and process-group identity after cwd chan
   assert.ok(calls[1].args[4].includes("expected_uid"));
   assert.ok(calls[1].args[4].includes('pgrep -g "$p" -u "$expected_uid"'));
   assert.ok(calls[1].args[4].includes("pgid2"));
+  assert.ok(calls[1].args[4].includes("marker_root='/run/grok-swarm-markers'"));
   const parsed = spawnSync("sh", ["-n", "-c", calls[1].args[4]], { encoding: "utf8" });
   assert.equal(parsed.status, 0, parsed.stderr);
 });
@@ -174,6 +180,7 @@ test("cleanup script scopes PID and cancellation markers to a root-private job d
   assert.ok(script.includes('[ -L "$marker_dir" ]'));
   assert.ok(script.includes('realpath -e -- "$target"'));
   assert.ok(script.includes("rm -rf --one-file-system"));
+  assert.ok(script.includes('chown -R 0:0 -- "$target_real"'));
   const parsed = spawnSync("sh", ["-n", "-c", script], { encoding: "utf8" });
   assert.equal(parsed.status, 0, parsed.stderr);
 });

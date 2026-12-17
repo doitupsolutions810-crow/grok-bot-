@@ -2437,3 +2437,43 @@ test("Dockerfile: the MCP filesystem server install retries once (upstream publi
   assert.equal((run.match(/npm install -g @modelcontextprotocol\/server-filesystem/g) || []).length, 2, "install retried once");
   assert.match(run, /\|\|\s*\(.*sleep\s+\d+/s);
 });
+
+// ================= round 49: CI 50135765536 — empty-board statuses, rules read back, unbacked success, council timeouts =================
+test("eureka board: 'board shows no entries' and the agent's own harness rules are not findings", async () => {
+  const D = await import("../../src/agents/dialogue.js");
+  for (const s of [
+    "The team knowledge board currently shows no entries.",
+    "The knowledge board is still empty.",
+    "The writable areas for your own harness include `src`, `skills`, `config`, `tests`, `scripts`, `public`, and `docs`.",
+  ]) assert.equal(D.isFinding(s), false, s);
+  assert.equal(D.isFinding("POST /harness/proposals with a path under .github/ is refused with 400."), true);
+});
+
+test("eureka board: a success claim needs a tool call of the agent's own that worked", async () => {
+  const D = await import("../../src/agents/dialogue.js");
+  const claim = "The system successfully created an agent.";
+  assert.equal(D.unbackedSuccess(claim, "grok-main", []), true, "no tool call at all");
+  assert.equal(D.unbackedSuccess(claim, "grok-main", [{ agent: "grok-main", kind: "tool_result", text: "mcp.filesystem.append_file: error: unknown tool", data: { tool: "mcp.filesystem.append_file", ok: false } }]), true, "only a failed call");
+  assert.equal(D.unbackedSuccess(claim, "grok-main", [{ agent: "edge-critic", kind: "tool_result", text: "terminal: {\"ok\":true}", data: { tool: "terminal", ok: true } }]), true, "a teammate's call doesn't count");
+  assert.equal(D.unbackedSuccess(claim, "grok-main", [{ agent: "grok-main", kind: "tool_result", text: "terminal: {\"exitCode\":0}", data: { tool: "terminal", ok: true } }]), false, "backed by a working call");
+  assert.equal(D.unbackedSuccess("Uploads over 10 MB return 413.", "grok-main", []), false, "not a success claim");
+});
+
+test("council: a timed-out turn is retried once on a short prompt before it is given up", async () => {
+  const d = await import("../../src/agents/dialogue.js");
+  const agents = { a: { id: "a", name: "A" }, b: { id: "b", name: "B" } };
+  const calls = [];
+  const runAgent = async (a, prompt, _t, opts) => {
+    calls.push({ id: a.id, steps: opts.maxSteps, len: prompt.length });
+    if (a.id === "a" && opts.maxSteps === 4) throw new Error("Request timed out.");
+    return `${a.name} here, replying with a next step.`;
+  };
+  const out = await d.council({ topic: "timeouts", agents: ["a", "b"], runAgent, tools: [], getAgent: id => agents[id] });
+  const aTurn = out.dialogue.find(m => m.from === "a");
+  assert.match(aTurn.text, /A here/, "the retry's reply is the turn");
+  assert.deepEqual(calls.filter(c => c.id === "a").map(c => c.steps), [4, 1]);
+  // a non-timeout error is not retried; a second timeout gives the turn up
+  calls.length = 0;
+  const out2 = await d.council({ topic: "timeouts 2", agents: ["a", "b"], runAgent: async (a, p, t, o) => { calls.push(o.maxSteps); if (a.id === "a") throw new Error("Request timed out."); return "ok then"; }, tools: [], getAgent: id => agents[id] });
+  assert.match(out2.dialogue.find(m => m.from === "a").text, /could not take my turn.*timed out/);
+});

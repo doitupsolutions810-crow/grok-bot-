@@ -141,6 +141,15 @@ NOT_A_FINDING.push(
 // CI 50053450904: "The terminal on the node will be crucial for running and debugging scripts…" (a forecast judgement)
 NOT_A_FINDING.push(/\b(will|would|should)\s+be\s+(crucial|essential|key|vital|critical|important|helpful|useful|invaluable|beneficial|instrumental)\b/i);
 
+// CI 50135765536: "The team knowledge board currently shows no entries." (status) and "The writable areas
+// for your own harness include `src`, `skills`…" (the agent's own rules read back, not a discovery)
+NOT_A_FINDING.push(
+  /\b(knowledge\s+)?board\b.{0,40}\b(shows?|has|contains?|lists?|holds?)\s+(no|zero)\s+(entries|findings|items|eurekas|insights)\b/i,
+  /\b(knowledge\s+)?board\s+(is|was|remains)\s+(currently\s+|still\s+)?empty\b/i,
+  /^the\s+(writable|allowed|permitted)\s+(areas|directories|dirs|paths|folders|files)\b/i,
+  /\bfor\s+your\s+own\s+harness\b/i,
+);
+
 // CI 50067115594: the only line on the board was "Based on the current state of our knowledge, there are
 // no existing edge cases recorded in the team knowledge board." (the board is empty: a status, not a
 // finding), and "The available commands in the harness do not include a direct command for creating
@@ -174,6 +183,17 @@ export function untriedToolClaim(text, agent, recentEvents = null) {
   if (!evs) { try { evs = lattice.events({ agent: name(agent), kind: "tool_call,tool_result", limit: 300 }); } catch { evs = []; } }
   const tried = evs.filter(e => e.agent === name(agent)).map(e => `${e.text} ${e.data?.tool || ""}`.toLowerCase());
   return !tools.some(tool => tried.some(x => x.includes(tool)));
+}
+
+// CI 50135765536: grok-main filed "The system successfully created an agent." when its only tool call was
+// an invented mcp.filesystem.append_file. A claim that something was done needs a tool call of the agent's
+// own that worked; without one it is a story, not a finding.
+const DONE = /\b(successfully|i\s+have|i've|we\s+have|we've)\s+(created|added|installed|ran|run|executed|deployed|written|wrote|updated|built|fixed|patched|started|launched)\b/i;
+export function unbackedSuccess(text, agent, recentEvents = null) {
+  if (!DONE.test(String(text ?? ""))) return false;
+  let evs = recentEvents;
+  if (!evs) { try { evs = lattice.events({ agent: name(agent), kind: "tool_result", limit: 300 }); } catch { evs = []; } }
+  return !evs.some(e => e.agent === name(agent) && e.kind === "tool_result" && e.data?.ok !== false && !/:\s*error:/i.test(e.text || ""));
 }
 
 // A eureka that only says back the owner's mission ("Every agent and spawned agent has its own node…")
@@ -231,6 +251,7 @@ export function addKnowledge(agent, text, runId = "") {
   let m = ""; try { m = lattice.mission?.() || ""; } catch { /* no mission file: nothing to echo */ }
   if (echoesMission(t, m)) return null;
   if (untriedToolClaim(t, agent)) return null;
+  if (unbackedSuccess(t, agent)) return null;
   // the same insight twice is one insight, and so is the same insight reworded
   if (db.prepare("SELECT 1 FROM knowledge WHERE lower(text)=lower(?)").get(t)) return null;
   const recent = db.prepare("SELECT text FROM knowledge ORDER BY id DESC LIMIT 60").all();
@@ -355,7 +376,18 @@ export async function council({ topic, agents, rounds = 1, runAgent, tools, getA
         "build on or challenge what they said, and end with one concrete next step. Add an \"EUREKA:\" line only for a genuinely new insight.";
       let text;
       try { text = await runAgent(a, prompt, tools, { runId, agentName: a.id, maxSteps: 4 }); }
-      catch (e) { text = `I could not take my turn because of an error: ${e.message}`; }
+      catch (e) {
+        // CI 49719329222, 49724063364, 50053450904, 50135765536: a turn lost to "Request timed out".
+        // The long thread plus up to 4 tool steps is what runs past the model timeout, so retry once on
+        // the last few messages with a single step before giving the turn up.
+        if (/timed?\s*out|timeout|ETIMEDOUT|aborted/i.test(String(e?.message))) {
+          const short = feed({ runId, limit: 6 }).map(m => `${m.from}: ${String(m.text).slice(0, 400)}`).join("\n\n");
+          const retry = `You are ${a.name || a.id} in a team council.\nTopic: ${topic}\n\nLatest messages:\n${short}\n\n` +
+            "Reply to your teammates in two or three sentences of proper English and end with one concrete next step.";
+          try { text = await runAgent(a, retry, tools, { runId, agentName: a.id, maxSteps: 1 }); }
+          catch (e2) { text = `I could not take my turn because of an error: ${e2.message}`; }
+        } else text = `I could not take my turn because of an error: ${e.message}`;
+      }
       if (typeof text !== "string") text = JSON.stringify(text);
       text = dropSelfAddress(ownTurn(text, roster), a);
       if (/^Reached max tool steps/.test(text)) text = "(I used all my tool steps this round without writing a reply.)";

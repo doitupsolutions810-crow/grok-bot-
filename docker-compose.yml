@@ -85,12 +85,16 @@ services:
     # GPU: uncomment deploy.resources.devices [driver: nvidia, count: all, capabilities: [gpu]]
 
   browser:
-    image: mcr.microsoft.com/playwright:v1.64.1-jammy
+    build:
+      context: .
+      dockerfile: browser-service/Dockerfile
+    image: grok-browser:local
     container_name: grok-browser
     restart: unless-stopped
     command: node /app/computer.js
+    environment:
+      PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
     volumes:
-      - ./browser-service/computer.js:/app/computer.js:ro
       - browser_profile:/profile        # logins + cookies persist across restarts & bots
 
   whisper:

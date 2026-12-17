@@ -24,7 +24,7 @@ export function buildWorkspaceCleanupScript(workspaceAgent, {
     "target=" + quote(root + "/" + workspaceAgent),
     "base_real=",
     "target_real=",
-    "owner_name=" + quote("swarm-" + workspaceAgent.slice("swarm-".length)),
+    "owner_name=" + quote("s" + workspaceAgent.slice("swarm-".length, "swarm-".length + 31)),
     "owner_hash=$(printf '%s' " + quote(workspaceAgent) + " | sha256sum | cut -c1-8)",
     'owner_uid=$((0x$owner_hash % 3000000000 + 100000))',
     'if [ -L "$base" ]; then echo "workspace root is a symlink" >&2; exit 90; fi',
@@ -121,7 +121,7 @@ export function createTerminalTool({
       const agent = String(ctx?.agent || "main");
       const slug = SWARM_WORKSPACE.test(agent) ? agent : agent.toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 32) || "main";
       const isSwarmWorkspace = SWARM_WORKSPACE.test(agent);
-      const workspaceUser = isSwarmWorkspace ? "swarm-" + agent.slice("swarm-".length) : "";
+      const workspaceUser = isSwarmWorkspace ? "s" + agent.slice("swarm-".length, "swarm-".length + 31) : "";
       const home = safeRoot + "/" + slug;
       const id = String(uuid()).replace(/[^A-Za-z0-9-]/g, "").slice(0, 64);
       if (!id) return { ok: false, cwd: home, stdout: "", stderr: "could not create a safe command id" };
@@ -129,9 +129,13 @@ export function createTerminalTool({
       const cancelFile = safeTemp + "/grok-swarm-" + slug + "-" + id + ".cancel";
       const qHome = quote(home), qPid = quote(pidFile), qCancel = quote(cancelFile);
       const userSetup = isSwarmWorkspace ? [
-        'command -v getent >/dev/null 2>&1 && command -v id >/dev/null 2>&1 && command -v groupadd >/dev/null 2>&1 && command -v useradd >/dev/null 2>&1 && command -v runuser >/dev/null 2>&1 || { echo "account isolation tools are missing" >&2; exit 97; }',
+        'command -v getent >/dev/null 2>&1 && command -v id >/dev/null 2>&1 && command -v groupadd >/dev/null 2>&1 && command -v useradd >/dev/null 2>&1 && command -v runuser >/dev/null 2>&1 && command -v sed >/dev/null 2>&1 || { echo "account isolation tools are missing" >&2; exit 97; }',
         "user_hash=$(printf '%s' " + quote(agent) + " | sha256sum | cut -c1-8)",
         "uid=$((0x$user_hash % 3000000000 + 100000))",
+        'sed -i -E "s/^[[:space:]]*UID_MIN[[:space:]].*/UID_MIN 100000/" /etc/login.defs',
+        'sed -i -E "s/^[[:space:]]*UID_MAX[[:space:]].*/UID_MAX 3000099999/" /etc/login.defs',
+        'sed -i -E "s/^[[:space:]]*GID_MIN[[:space:]].*/GID_MIN 100000/" /etc/login.defs',
+        'sed -i -E "s/^[[:space:]]*GID_MAX[[:space:]].*/GID_MAX 3000099999/" /etc/login.defs',
         "username=" + quote(workspaceUser),
         'if getent passwd "$username" >/dev/null 2>&1; then',
         '  [ "$(id -u "$username")" = "$uid" ] || { echo "workspace UID identity mismatch" >&2; exit 98; }',

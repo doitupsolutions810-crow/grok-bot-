@@ -2390,3 +2390,25 @@ test("eureka board: 'will be crucial for…' forecasts are not findings", async 
   assert.equal(D.isFinding("The terminal on the node will be crucial for running and debugging scripts related to agent creation and custom instruction writing."), false);
   assert.equal(D.isFinding("The available disk space in the /workspace directory is 75G."), true);
 });
+
+// ================= round 47: CI 50060230091 — tool-description eurekas; talk of a playbook nobody loads =================
+test("eureka board: what a playbook can do, 'By X, we can' promises and 'we should' plans are not findings", async () => {
+  const D = await import("../../src/agents/dialogue.js");
+  for (const s of [
+    `The "test-coverage-sweep" playbook can be used to identify the weakest-covered modules and propose new tests for AVRONE's system.`,
+    `The "test-coverage-sweep" playbook can not only identify the weakest-covered modules but also suggest new test cases.`,
+    "By creating a new test suite through harness.propose, we can systematically improve our testing coverage and ensure our system is robust against even more edge cases.",
+    "The first concrete improvement we should test or build now is ensuring that users can create agents, name them, and write custom instructions.",
+  ]) assert.equal(D.isFinding(s), false, s);
+  assert.equal(D.isFinding("POST /api/agents with a 300-character name returns 500 instead of 400."), true);
+  assert.equal(D.isFinding("The node image has no curl, so `curl` exits 127."), true);
+});
+
+test("runtime: talking about running a named playbook counts as describing skill.load", async () => {
+  const R = await import("../../src/agents/runtime.js");
+  const offered = [{ name: "skill.load" }, { name: "terminal" }];
+  assert.deepEqual(R.narratedTools(`Let's start by running the "test-coverage-sweep" playbook to find weak modules.`, offered), ["skill.load"]);
+  assert.deepEqual(R.narratedTools("I will use the test-coverage-sweep skill next.", offered), ["skill.load"]);
+  assert.deepEqual(R.narratedTools("The playbook idea is good.", offered), []);
+  assert.deepEqual(R.narratedTools(`Running the "x" playbook.`, [{ name: "terminal" }]), [], "only when skill.load is offered");
+});

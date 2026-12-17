@@ -108,6 +108,10 @@ export function narratedTools(content, offered) {
     const re = new RegExp(`(\\b${n}\\s*[:(]|\\b(use|call|invoke|run)\\s+(the\\s+)?\`?${n}\`?(\\s+(function|tool))?\\b)`, "i");
     if (re.test(text)) out.push(t.name);
   }
+  // CI 50060230091: every agent said "Let's start by running the \"test-coverage-sweep\" playbook" for a
+  // whole session and no one ever loaded it. Talking about running a named playbook means skill.load.
+  if (!out.includes("skill.load") && offered.some(t => t.name === "skill.load") &&
+      /\b(run|running|use|using|start with|starting with|execute|executing|load|loading)\s+(the\s+)?["'`\u201c]?[a-z0-9][a-z0-9-]*["'`\u201d]?\s+(playbook|skill)\b/i.test(text)) out.push("skill.load");
   return out;
 }
 

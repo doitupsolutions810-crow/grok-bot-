@@ -125,7 +125,7 @@ NOT_A_FINDING.push(
   /^(i|we)\s+(have|'ve)\s+(just\s+)?(started|begun|begin|modified|updated|written|created|added|drafted|prepared|set up|been)\b/i,
   /\band\s+(i|we)\s+will\s+(now\s+)?(run|test|execute|proceed|continue|check)\b/i,
   /\b(clear|solid|good)\s+(path|plan|way)\s+forward\b/i,
-  /^by\s+[a-z]+ing\b[^.]{0,200}\b(we|the team|you)\s+(ensure|guarantee|make sure|confirm|verify)\b/i,
+  /^by\s+[a-z]+ing\b.{0,200}?\b(we|the team|you)\s+(ensure|guarantee|make sure|confirm|verify)\b/i,
   /\b(is|are)\s+(a|an)\s+(crucial|essential|important|key|vital|critical|necessary|big|first|good|great)\s+step\b/i,
 );
 
@@ -140,6 +140,16 @@ NOT_A_FINDING.push(
 
 // CI 50053450904: "The terminal on the node will be crucial for running and debugging scripts…" (a forecast judgement)
 NOT_A_FINDING.push(/\b(will|would|should)\s+be\s+(crucial|essential|key|vital|critical|important|helpful|useful|invaluable|beneficial|instrumental)\b/i);
+
+// CI 50060230091: "The \"test-coverage-sweep\" playbook can be used to identify…" / "…can not only identify…"
+// (what a tool is for, read off its description), "By creating a new test suite…, we can systematically
+// improve…" (a promise), "The first concrete improvement we should test or build now is…" (a plan)
+NOT_A_FINDING.push(
+  /\bcan\s+(be\s+used\s+to|not\s+only|help(\s+us)?\s+(to\s+)?[a-z]+)\b/i,
+  /^(the\s+)?["'`\u201c]?[a-z0-9][\w.-]*["'`\u201d]?\s+(playbook|skill|tool|function)\s+(can|could|will|would|allows?|lets?|enables?)\b/i,
+  /^by\s+[a-z]+ing\b.{0,200}?\b(we|you|the team)\s+(can|could|will|would|may|might)\b/i,
+  /\bwe\s+(should|need\s+to|must|ought\s+to)\b/i,
+);
 
 // CI 49719329222: edge-critic filed "The `node.exec` command is not available…" without ever calling it
 // (the Lattice shows only a nudge). A claim that a tool is missing stands only if that agent's own call

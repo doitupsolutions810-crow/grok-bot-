@@ -96,12 +96,30 @@ async function ensureModel(model, log) {
 async function ensureSandbox(docker, log) {
   const name = "grok-sandbox";
   const containers = await docker.listContainers({ all: true });
-  const existing = containers.find(c => c.Names.includes(`/${name}`));
+  let existing = containers.find(c => c.Names.includes(`/${name}`));
+  if (existing) {
+    const current = docker.getContainer(existing.Id);
+    const details = await current.inspect();
+    const capabilities = new Set(details.HostConfig?.CapAdd || []);
+    const requiredCapabilities = ["CHOWN", "SETUID", "SETGID", "KILL"];
+    const hasWorkspaceVolume = (details.Mounts || []).some(m =>
+      m.Type === "volume" && m.Name === "grok_workspace" && m.Destination === "/workspace"
+    );
+    const hasHardening = (details.HostConfig?.CapDrop || []).includes("ALL")
+      && (details.HostConfig?.SecurityOpt || []).includes("no-new-privileges:true");
+    const compatible = requiredCapabilities.every(cap => capabilities.has(cap))
+      && hasWorkspaceVolume && hasHardening;
+    if (!compatible) {
+      log("[boot] Replacing legacy sandbox with the per-job UID isolation profile; persistent workspace volume is retained");
+      await current.remove({ force: true, v: false });
+      existing = null;
+    }
+  }
   if (!existing) {
     // First boot: the sandbox image may not be on the host yet — pull-on-demand
     // instead of failing the boot with a 404.
     await ensureImage(docker, "ubuntu:24.04", log);
-    // Hardened sandbox: no caps, no new privileges, pids/tmp limits, and the
+    // Hardened sandbox: only ownership, UID/GID switching and process-signal caps, no new privileges, pids/tmp limits, and the
     // shared grok_workspace NAMED volume (container paths don't work in Binds —
     // they resolve on the HOST, so we use a named volume managed by Docker).
     await docker.createContainer({

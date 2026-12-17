@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash, generateKeyPairSync, randomUUID, sign, verify } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { linkSync, mkdtempSync, mkdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createSwarmExecutor, canonicalJson } from "../src/swarm/executor.js";
@@ -51,6 +51,36 @@ function beginAndFinish(store, tenant, jobId, { role = "coder", agent = workspac
   const saved = store.finish({ tenant, jobId, status, evidence: item, evidenceSignature: signature });
   return { agent, runId, item, signature, saved };
 }
+
+test("lifecycle database is pre-created as a private single-link file", t => {
+  const fixture = makeStore();
+  t.after(() => fixture.close());
+  const info = statSync(fixture.store.dbPath);
+  assert.equal(info.nlink, 1);
+  assert.equal(info.mode & 0o777, 0o600);
+});
+
+test("lifecycle rejects database symlinks, hard links and symlinked ancestors", t => {
+  const root = mkdtempSync(join(tmpdir(), "grok-workspace-lifecycle-paths-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const state = join(root, "state");
+  mkdirSync(state);
+  const target = join(state, "target.sqlite3");
+  writeFileSync(target, "");
+  symlinkSync(target, join(state, "symlink.sqlite3"));
+  linkSync(target, join(state, "hardlink.sqlite3"));
+
+  const options = { executorId, privateKeyPem };
+  assert.throws(() => new WorkspaceLifecycle({ ...options, dbPath: join(state, "symlink.sqlite3") }));
+  assert.throws(() => new WorkspaceLifecycle({ ...options, dbPath: join(state, "hardlink.sqlite3") }),
+    /single-link/);
+
+  const real = join(root, "real");
+  mkdirSync(real);
+  symlinkSync(real, join(root, "alias"));
+  assert.throws(() => new WorkspaceLifecycle({ ...options, dbPath: join(root, "alias", "nested", "store.sqlite3") }),
+    /symlinks/);
+});
 
 test("signed evidence is verified and persisted before coordinator acceptance and cleanup", async t => {
   let now = 1_800_000_000_000;
@@ -231,6 +261,7 @@ test("executor registers unique workspace, persists signed evidence and rejects 
   const row = store.get({ tenant: "tenant-executor", jobId: "job-executor" });
   assert.equal(row.status, "completed");
   assert.equal(row.evidenceSignature, first.body.evidence_signature);
+  assert.equal(row.evidenceDigest, first.body.evidence_digest);
   assert.equal(verify(null, Buffer.from(canonicalJson(row.evidence)), publicKey, Buffer.from(row.evidenceSignature, "base64")), true);
   const repeated = await execute({ jobId: "job-executor", tenant: "tenant-executor", role: "debugger", objective: "Do not reuse the prior sandbox." });
   assert.equal(repeated.status, 409);

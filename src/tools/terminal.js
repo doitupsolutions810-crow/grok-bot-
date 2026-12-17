@@ -147,9 +147,11 @@ export function createTerminalTool({
       const home = safeRoot + "/" + slug;
       const id = String(uuid()).replace(/[^A-Za-z0-9-]/g, "").slice(0, 64);
       if (!id) return { ok: false, cwd: home, stdout: "", stderr: "could not create a safe command id" };
-      const pidFile = safeTemp + "/grok-swarm-" + slug + "-" + id + ".pid";
-      const cancelFile = safeTemp + "/grok-swarm-" + slug + "-" + id + ".cancel";
+      const markerDir = isSwarmWorkspace ? safeMarkerRoot + "/" + slug : safeTemp;
+      const pidFile = markerDir + "/grok-swarm-" + slug + "-" + id + ".pid";
+      const cancelFile = markerDir + "/grok-swarm-" + slug + "-" + id + ".cancel";
       const qHome = quote(home), qPid = quote(pidFile), qCancel = quote(cancelFile);
+      const qMarkerRoot = quote(safeMarkerRoot), qMarkerDir = quote(markerDir);
       const userSetup = isSwarmWorkspace ? [
         'command -v getent >/dev/null 2>&1 && command -v id >/dev/null 2>&1 && command -v groupadd >/dev/null 2>&1 && command -v useradd >/dev/null 2>&1 && command -v runuser >/dev/null 2>&1 && command -v sed >/dev/null 2>&1 || { echo "account isolation tools are missing" >&2; exit 97; }',
         "user_hash=$(printf '%s' " + quote(agent) + " | sha256sum | cut -c1-8)",
@@ -179,6 +181,22 @@ export function createTerminalTool({
         'base_owner=$(stat -c %u -- "$base_real")',
         '[ "$base_owner" = "0" ] || { echo "workspace parent must be root-owned" >&2; exit 92; }',
         'chmod 1777 -- "$base_real" || exit 92',
+        ...(isSwarmWorkspace ? [
+          "marker_root=" + qMarkerRoot,
+          'if [ -L "$marker_root" ]; then echo "workspace marker root is a symlink" >&2; exit 93; fi',
+          'if [ ! -e "$marker_root" ]; then mkdir -m 0700 -p -- "$marker_root" || exit 94; fi',
+          'marker_root_real=$(realpath -e -- "$marker_root") || exit 95',
+          '[ "$marker_root_real" = "$marker_root" ] || { echo "workspace marker root path mismatch" >&2; exit 96; }',
+          '[ "$(stat -c %u -- "$marker_root_real")" = "0" ] || { echo "workspace marker root must be root-owned" >&2; exit 97; }',
+          'chmod 0700 -- "$marker_root_real" || exit 98',
+          "marker_dir=" + qMarkerDir,
+          'if [ -L "$marker_dir" ]; then echo "workspace marker directory is a symlink" >&2; exit 99; fi',
+          'if [ ! -e "$marker_dir" ]; then mkdir -m 0700 -- "$marker_dir" || exit 100; fi',
+          'marker_dir_real=$(realpath -e -- "$marker_dir") || exit 101',
+          '[ "$marker_dir_real" = "$marker_root_real/' + slug + '" ] || { echo "workspace marker directory path mismatch" >&2; exit 102; }',
+          '[ "$(stat -c %u -- "$marker_dir_real")" = "0" ] || { echo "workspace marker directory must be root-owned" >&2; exit 103; }',
+          'chmod 0700 -- "$marker_dir_real" || exit 104'
+        ] : []),
         "home=" + qHome,
         'if [ -L "$home" ]; then echo "workspace path is a symlink" >&2; exit 93; fi',
         'if [ ! -e "$home" ]; then mkdir -m 0700 -- "$home" || exit 94; fi',
@@ -203,11 +221,12 @@ export function createTerminalTool({
             "[ \"$actual_uid\" = \"$expected_uid\" ] || pgrep -g \"$p\" -u \"$expected_uid\" >/dev/null 2>&1"
           : "cwd=$(readlink -f -- \"/proc/$p/cwd\" 2>/dev/null || true); case \"$cwd/\" in \"$target/\"*) true ;; *) false ;; esac";
         const killScript =
-          "base=" + quote(safeRoot) + "; home=" + qHome + "; marker=" + qCancel + "; pidfile=" + qPid + "; " +
-          "if [ ! -L \"$base\" ] && [ ! -L \"$home\" ] && [ -f \"$pidfile\" ] && [ ! -L \"$pidfile\" ]; then " +
+          "base=" + quote(safeRoot) + "; home=" + qHome + "; marker_root=" + qMarkerRoot + "; marker_dir=" + qMarkerDir + "; marker=" + qCancel + "; pidfile=" + qPid + "; " +
+          "if [ ! -L \"$base\" ] && [ ! -L \"$home\" ] && [ ! -L \"$marker_root\" ] && [ ! -L \"$marker_dir\" ] && [ -f \"$pidfile\" ] && [ ! -L \"$pidfile\" ]; then " +
           "base_real=$(realpath -e -- \"$base\" 2>/dev/null || true); target=$(realpath -e -- \"$home\" 2>/dev/null || true); " +
-          "expected=\"$base_real/" + slug + "\"; " +
-          "if [ -n \"$base_real\" ] && [ \"$target\" = \"$expected\" ]; then " +
+          "marker_root_real=$(realpath -e -- \"$marker_root\" 2>/dev/null || true); marker_dir_real=$(realpath -e -- \"$marker_dir\" 2>/dev/null || true); " +
+          "expected=\"$base_real/" + slug + "\"; marker_expected=\"$marker_root_real/" + slug + "\"; " +
+          "if [ -n \"$base_real\" ] && [ \"$target\" = \"$expected\" ] && [ \"$marker_root_real\" = \"$marker_root\" ] && [ \"$marker_dir_real\" = \"$marker_expected\" ] && [ \"$(stat -c %u -- \"$marker_root_real\")\" = \"0\" ] && [ \"$(stat -c %u -- \"$marker_dir_real\")\" = \"0\" ] && [ \"$(stat -c %a -- \"$marker_dir_real\")\" = \"700\" ]; then " +
           "if [ ! -L \"$marker\" ]; then (umask 077; set -C; : > \"$marker\") 2>/dev/null || true; fi; " +
           "p=$(cat -- \"$pidfile\" 2>/dev/null || true); case \"$p\" in \"\"|*[!0-9]*) ;; *) " +
           "if [ -r \"/proc/$p/cwd\" ]; then pgid=$(ps -o pgid= -p \"$p\" 2>/dev/null | tr -d \" \" || true); " +
@@ -243,7 +262,7 @@ export function createTerminalTool({
     async cleanupWorkspace(workspaceAgent) {
       let script;
       try {
-        script = buildWorkspaceCleanupScript(workspaceAgent, { workspaceRoot: safeRoot, tempRoot: safeTemp });
+        script = buildWorkspaceCleanupScript(workspaceAgent, { workspaceRoot: safeRoot, markerRoot: safeMarkerRoot });
       } catch (error) {
         return { ok: false, error: error.message };
       }

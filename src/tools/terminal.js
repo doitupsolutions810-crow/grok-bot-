@@ -177,7 +177,8 @@ export function createTerminalTool({
       const killRemote = () => {
         const processGuard = isSwarmWorkspace
           ? "expected_uid=$((0x$(printf '%s' " + quote(agent) + " | sha256sum | cut -c1-8) % 3000000000 + 100000)); " +
-            "actual_uid=$(stat -c %u -- \"/proc/$p\" 2>/dev/null || true); [ \"$actual_uid\" = \"$expected_uid\" ]"
+            "actual_uid=$(stat -c %u -- \"/proc/$p\" 2>/dev/null || true); " +
+            "[ \"$actual_uid\" = \"$expected_uid\" ] || pgrep -g \"$p\" -u \"$expected_uid\" >/dev/null 2>&1"
           : "cwd=$(readlink -f -- \"/proc/$p/cwd\" 2>/dev/null || true); case \"$cwd/\" in \"$target/\"*) true ;; *) false ;; esac";
         const killScript =
           "base=" + quote(safeRoot) + "; home=" + qHome + "; marker=" + qCancel + "; pidfile=" + qPid + "; " +

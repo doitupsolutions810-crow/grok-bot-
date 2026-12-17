@@ -175,6 +175,10 @@ export function createTerminalTool({
         "if [ -e " + qCancel + " ]; then /bin/kill -TERM -- \"-$child\" 2>/dev/null || true; fi; " +
         "wait \"$child\"; status=$?; rm -f -- " + qPid + " " + qCancel + "; exit \"$status\")";
       const killRemote = () => {
+        const processGuard = isSwarmWorkspace
+          ? "expected_uid=$((0x$(printf '%s' " + quote(agent) + " | sha256sum | cut -c1-8) % 3000000000 + 100000)); " +
+            "actual_uid=$(stat -c %u -- \"/proc/$p\" 2>/dev/null || true); [ \"$actual_uid\" = \"$expected_uid\" ]"
+          : "cwd=$(readlink -f -- \"/proc/$p/cwd\" 2>/dev/null || true); case \"$cwd/\" in \"$target/\"*) true ;; *) false ;; esac";
         const killScript =
           "base=" + quote(safeRoot) + "; home=" + qHome + "; marker=" + qCancel + "; pidfile=" + qPid + "; " +
           "if [ ! -L \"$base\" ] && [ ! -L \"$home\" ] && [ -f \"$pidfile\" ] && [ ! -L \"$pidfile\" ]; then " +
@@ -183,14 +187,12 @@ export function createTerminalTool({
           "if [ -n \"$base_real\" ] && [ \"$target\" = \"$expected\" ]; then " +
           "if [ ! -L \"$marker\" ]; then (umask 077; set -C; : > \"$marker\") 2>/dev/null || true; fi; " +
           "p=$(cat -- \"$pidfile\" 2>/dev/null || true); case \"$p\" in \"\"|*[!0-9]*) ;; *) " +
-          "if [ -r \"/proc/$p/cwd\" ]; then cwd=$(readlink -f -- \"/proc/$p/cwd\" 2>/dev/null || true); " +
-          "pgid=$(ps -o pgid= -p \"$p\" 2>/dev/null | tr -d \" \" || true); " +
-          "case \"$cwd/\" in \"$target/\"*) if [ \"$pgid\" = \"$p\" ]; then " +
+          "if [ -r \"/proc/$p/cwd\" ]; then pgid=$(ps -o pgid= -p \"$p\" 2>/dev/null | tr -d \" \" || true); " +
+          "if [ \"$pgid\" = \"$p\" ] && { " + processGuard + "; }; then " +
           "/bin/kill -TERM -- \"-$p\" 2>/dev/null || true; sleep 1; " +
-          "if [ -r \"/proc/$p/cwd\" ]; then cwd2=$(readlink -f -- \"/proc/$p/cwd\" 2>/dev/null || true); " +
-          "pgid2=$(ps -o pgid= -p \"$p\" 2>/dev/null | tr -d \" \" || true); " +
-          "case \"$cwd2/\" in \"$target/\"*) if [ \"$pgid2\" = \"$p\" ]; then /bin/kill -KILL -- \"-$p\" 2>/dev/null || true; fi ;; esac; " +
-          "fi; fi ;; esac; fi ;; esac; fi; fi";
+          "if [ -r \"/proc/$p/cwd\" ]; then pgid2=$(ps -o pgid= -p \"$p\" 2>/dev/null | tr -d \" \" || true); " +
+          "if [ \"$pgid2\" = \"$p\" ] && { " + processGuard + "; }; then /bin/kill -KILL -- \"-$p\" 2>/dev/null || true; fi; " +
+          "fi; fi; fi ;; esac; fi; fi";
         execFileImpl("docker", ["exec", container, "sh", "-lc", killScript], {
           timeout: 5000, maxBuffer: 64 * 1024
         }, () => {});

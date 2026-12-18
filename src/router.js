@@ -11,7 +11,7 @@ import { remember, memoryContext } from "./memory/store.js";
 import { search, ingest } from "./rag/index.js";
 import { addTask, listTasks, runTask, setTaskRunner, deleteTask } from "./tasks/scheduler.js";
 import { issueToken, authRequired } from "./middleware/auth.js";
-import { agentsCrud } from "./middleware/agents-crud.js";
+import { agentsCrud, createAgent } from "./middleware/agents-crud.js";
 import { pending, decide, takeHeld, approvalStatus, needsReview } from "./middleware/approvals.js";
 import { resumeHeld } from "./agents/runtime.js";
 import { getAgent } from "./agents/registry.js";
@@ -95,11 +95,12 @@ export function makeRouter({ tools, docker }) {
   // ---------- teammates (registry-backed CRUD + bots API) ----------
   agentsCrud(r);
   r.get("/bots", (req, res) => res.json(listBots()));
+  // Legacy create route: same validation, ids and duplicate checks as POST /agents
+  // (it used to upsert by a Latin-only slug, so it could overwrite an existing teammate).
   r.post("/bots", (req, res) => {
-    const { name, job, instructions, tools: botTools, model, mode, review, emoji, trigger } = req.body || {};
-    if (typeof name !== "string" || !name.trim() || (!job && !instructions)) return res.status(400).json({ error: "name and a job or instructions required" });
-    const bot = createBot({ name: name.trim().slice(0, 64), job, instructions: typeof instructions === "string" ? instructions.slice(0, 8000) : "", tools: botTools, model, mode, review, emoji, trigger });
-    res.status(201).json({ ok: true, bot });
+    const out = createAgent(req.body);
+    if (out.status !== 201) return res.status(out.status).json({ error: out.body.errors.join("; "), errors: out.body.errors });
+    res.status(201).json({ ok: true, bot: out.body.agent });
   });
 
   // ---------- approvals (Auto Review) ----------

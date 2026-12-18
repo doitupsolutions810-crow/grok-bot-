@@ -86,6 +86,21 @@ const results = [
     return `created → patched → deleted ${created.id}`;
   }),
 
+  await test("named custom agents on the live stack: any script, no overwrites, instructions reach a real run", async () => {
+    const stamp = Date.now().toString(36);
+    const name = `Агент ${stamp}`;
+    const created = await post("/agents", { name, instructions: "Reply in one short sentence. Start your reply with the word OWL." }).then(j);
+    if (!created.ok || !/^agent-/.test(created.id || "")) throw new Error(`non-Latin name refused: ${JSON.stringify(created)}`);
+    const clash = await post("/bots", { name, instructions: "overwrite attempt" }).then(j);
+    if (!clash.error) throw new Error(`POST /bots overwrote ${created.id}: ${JSON.stringify(clash)}`);
+    const got = await fetch(`${BASE}/api/agents/${created.id}`).then(j);
+    if (!/Start your reply with the word OWL/.test(got.effectivePrompt || "")) throw new Error("instructions lost after the /bots clash");
+    const res = await post("/chat", { agentId: name, message: "Say hello to the team." }).then(j);
+    if (!res.answer) throw new Error(`no answer from ${name}: ${JSON.stringify(res).slice(0, 300)}`);
+    await fetch(`${BASE}/api/agents/${created.id}`, { method: "DELETE" });
+    return `${created.id} answered by name (${/^\W*owl\b/i.test(res.answer) ? "followed" : "did not follow"} its instruction): ${res.answer.slice(0, 80)}`;
+  }),
+
   await test("squad mode: real parallel workers", async () => {
     const res = await post("/chat", {
       mode: "squad",

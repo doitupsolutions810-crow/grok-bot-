@@ -27,7 +27,24 @@ const LIMITS = { name: 64, job: 1000, instructions: 8000, emoji: 16 };
 const MAX_AGENTS = (() => { const n = Number(process.env.MAX_AGENTS); return Number.isFinite(n) && process.env.MAX_AGENTS !== "" && process.env.MAX_AGENTS != null ? Math.max(0, Math.floor(n)) : 200; })();
 
 export const slug = name => String(name || "").toLowerCase().normalize("NFKD")
-  .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48);
+  .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48).replace(/-+$/g, "");
+
+// Names in any script are allowed ("Агент", "調査係", "🦉 Owl"). When a name has no
+// Latin letter or digit to slug, the id is "agent-" + a short stable hash of it.
+function hashId(name) {
+  let h = 2166136261;
+  for (const ch of String(name).toLowerCase()) { h ^= ch.codePointAt(0); h = Math.imul(h, 16777619) >>> 0; }
+  return "agent-" + h.toString(36);
+}
+// First free id for a new name: its slug, else a hash; two names that differ only past
+// the 48-char slug cut (or hash to the same id) get -2, -3… instead of a false "exists".
+export function idFor(name, taken) {
+  const base = slug(name) || hashId(name);
+  if (!taken.has(base)) return base;
+  for (let n = 2; n < 10000; n++) { const id = `${base.slice(0, 44)}-${n}`; if (!taken.has(id)) return id; }
+  return `${base.slice(0, 40)}-${Date.now().toString(36)}`;
+}
+const lc = s => String(s ?? "").toLowerCase();
 
 // Strip control characters (keeps \n and \t) so names and prompts can't smuggle
 // terminal escapes or NULs into logs, prompts, or the JSON roster.
@@ -48,7 +65,7 @@ export function validate(a, { partial = false } = {}) {
   const has = k => !partial || a[k] !== undefined;
   if (has("name")) {
     if (typeof a.name !== "string" || !a.name || a.name.length > LIMITS.name) errs.push(`name required (1–${LIMITS.name} chars)`);
-    else if (!slug(a.name)) errs.push("name must contain at least one letter or digit");
+    else if (!/[\p{L}\p{N}]/u.test(a.name)) errs.push("name must contain at least one letter or digit");
   }
   if (a.job !== undefined && (typeof a.job !== "string" || a.job.length > LIMITS.job)) errs.push(`job must be a string (≤${LIMITS.job} chars)`);
   if (!partial && !a.job && !a.instructions) errs.push("give the agent a job or custom instructions");
@@ -68,6 +85,37 @@ const isObj = b => b && typeof b === "object" && !Array.isArray(b);
 
 export { MODES, ALL_TOOLS };
 
+// One create path for every route (POST /agents and the legacy POST /bots), so neither
+// can skip validation, overwrite an existing teammate, or take a core agent's id.
+export function createAgent(input) {
+  if (!isObj(input)) return { status: 400, body: { errors: ["JSON object body required"] } };
+  const body = normalize(input);
+  const errs = validate(body);
+  if (errs.length) return { status: 400, body: { errors: errs } };
+  const db = registry.readConfig();
+  db.bots = db.bots || [];
+  const core = db.agents || [];
+  const nameTaken = db.bots.some(b => lc(b.name) === lc(body.name) || b.id === lc(body.name)) ||
+    core.some(a => a.id === slug(body.name) || lc(a.name) === lc(body.name) || a.id === lc(body.name));
+  if (nameTaken) return { status: 409, body: { errors: [`an agent named "${body.name}" already exists`] } };
+  if (body.trigger && db.bots.some(b => lc(b.trigger) === lc(body.trigger)))
+    return { status: 409, body: { errors: [`trigger ${body.trigger} is already used by another agent`] } };
+  if (db.bots.length >= MAX_AGENTS) return { status: 409, body: { errors: [`agent limit reached (${MAX_AGENTS})`] } };
+  const id = idFor(body.name, new Set([...db.bots.map(b => b.id), ...core.map(a => a.id)]));
+  const bot = {
+    id, name: body.name, job: body.job || "", instructions: body.instructions || "",
+    model: body.model || "", tools: body.tools?.length ? body.tools : DEFAULT_TOOLS,
+    mode: body.mode || "chat", trigger: body.trigger || "", review: !!body.review, emoji: body.emoji || "🤖",
+    // the agent's own node (all optional): resource limits, env vars, network, MCP servers
+    ...(body.resources ? { resources: body.resources } : {}), ...(body.env ? { env: body.env } : {}),
+    ...(body.network ? { network: body.network } : {}), ...(body.mcp ? { mcp: body.mcp } : {}),
+    createdAt: new Date().toISOString()
+  };
+  db.bots.push(bot);
+  registry.writeConfig(db);
+  return { status: 201, body: { ok: true, id, agent: bot } };
+}
+
 export function agentsCrud(r) {
   r.get("/agents", (req, res) => {
     const db = registry.readConfig();
@@ -82,29 +130,8 @@ export function agentsCrud(r) {
   });
 
   r.post("/agents", (req, res) => {
-    if (!isObj(req.body)) return res.status(400).json({ errors: ["JSON object body required"] });
-    const body = normalize(req.body);
-    const errs = validate(body);
-    if (errs.length) return res.status(400).json({ errors: errs });
-    const db = registry.readConfig();
-    db.bots = db.bots || [];
-    const id = slug(body.name);
-    const taken = db.bots.some(b => b.id === id || String(b.name).toLowerCase() === body.name.toLowerCase()) ||
-      (db.agents || []).some(a => a.id === id);
-    if (taken) return res.status(409).json({ errors: [`an agent named "${body.name}" (id "${id}") already exists`] });
-    if (db.bots.length >= MAX_AGENTS) return res.status(409).json({ errors: [`agent limit reached (${MAX_AGENTS})`] });
-    const bot = {
-      id, name: body.name, job: body.job || "", instructions: body.instructions || "",
-      model: body.model || "", tools: body.tools?.length ? body.tools : DEFAULT_TOOLS,
-      mode: body.mode || "chat", trigger: body.trigger || "", review: !!body.review, emoji: body.emoji || "🤖",
-      // the agent's own node (all optional): resource limits, env vars, network, MCP servers
-      ...(body.resources ? { resources: body.resources } : {}), ...(body.env ? { env: body.env } : {}),
-      ...(body.network ? { network: body.network } : {}), ...(body.mcp ? { mcp: body.mcp } : {}),
-      createdAt: new Date().toISOString()
-    };
-    db.bots.push(bot);
-    registry.writeConfig(db);
-    res.status(201).json({ ok: true, id, agent: bot });
+    const out = createAgent(req.body);
+    res.status(out.status).json(out.body);
   });
 
   r.patch("/agents/:id", (req, res) => {
@@ -116,8 +143,13 @@ export function agentsCrud(r) {
     const body = normalize(req.body);
     const errs = validate(body, { partial: true });
     if (errs.length) return res.status(400).json({ errors: errs });
-    if (body.name !== undefined && db.bots.some(b => b !== bot && String(b.name).toLowerCase() === body.name.toLowerCase()))
+    if (body.name !== undefined && (db.bots.some(b => b !== bot && (lc(b.name) === lc(body.name) || b.id === lc(body.name))) ||
+        (db.agents || []).some(a => a.id === slug(body.name) || lc(a.name) === lc(body.name) || a.id === lc(body.name))))
       return res.status(409).json({ errors: [`another agent is already named "${body.name}"`] });
+    if (body.trigger && db.bots.some(b => b !== bot && lc(b.trigger) === lc(body.trigger)))
+      return res.status(409).json({ errors: [`trigger ${body.trigger} is already used by another agent`] });
+    const job = body.job !== undefined ? body.job : bot.job, ins = body.instructions !== undefined ? body.instructions : bot.instructions;
+    if (!job && !ins) return res.status(400).json({ errors: ["an agent needs a job or custom instructions; don't clear both"] });
     for (const k of FIELDS) if (body[k] !== undefined) bot[k] = k === "review" ? !!body[k] : body[k];
     bot.updatedAt = new Date().toISOString();
     registry.writeConfig(db);   // id stays stable across renames, so chats and tasks keep working

@@ -2759,5 +2759,24 @@ test("isFinding: 'file does not mention edge cases', 'no teammates have identifi
   for (const s of ["The `./registry.js` file does not mention any edge cases.", "The `src/agents/index.js` file does not contain a list of edge case tests.",
     "It appears that no teammates have identified edge cases in this system.", "The most pressing next step is to ensure that users can create agents, name them, and write custom instructions."]) assert.equal(D.isFinding(s), false, s);
   const { selfSearchHint } = await import("../../src/tools/research.js");
-  assert.match(selfSearchHint("edge cases in this system"), /grep -rn/);
+  assert.match(selfSearchHint("edge cases in this system"), /harness\.grep/);
+});
+
+// ================= round 63: CI 50361984527 — "the src/ directory does not exist" (grep on the node), "src//agents" paths =================
+test("harness.grep finds words in the source, keeps the deny list, and never reads outside", async () => {
+  process.env.HARNESS_ROOT = process.cwd();
+  const h = await import("../../src/agents/harness.js");
+  const grep = h.harnessTools().find(t => t.name === "harness.grep");
+  const r = await grep.run({ pattern: "export function selfSearchHint", dir: "src/" });
+  assert.equal(r.dir, "src");
+  assert.ok(r.hits.some(x => x.startsWith("src/tools/research.js:")), JSON.stringify(r).slice(0, 300));
+  assert.match((await grep.run({ pattern: "zz_never_in_source_qq" + "x" })).hint, /no line in src matches/);
+  assert.ok((await grep.run({ pattern: "x", dir: ".github" })).error);
+  assert.ok((await grep.run({ pattern: "x", dir: "../etc" })).error);
+  assert.ok((await grep.run({ pattern: "" })).error);
+  assert.ok(Array.isArray((await grep.run({ pattern: "a(b" })).hits), "a bad regex is searched as text");
+  const list = h.harnessTools().find(t => t.name === "harness.list");
+  assert.ok(!(await list.run({ dir: "src/" })).files.some(f => f.includes("//")));
+  const { _always } = await import("../../src/agents/runtime.js");
+  assert.ok(_always.has("harness.grep"));
 });

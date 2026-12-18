@@ -75,7 +75,7 @@ async function runCalls(agent, calls, available, messages, ctx, opts) {
 // shell access always (owner, Nov 26): every agent gets the terminal and its own node
 const ALWAYS = new Set(["team.say", "team.inbox", "team.knowledge", "skill.list", "skill.load", "terminal",
   "node.exec", "node.service", "node.info", "node.mcp",
-  "harness.list", "harness.read", "harness.propose", "harness.proposals",
+  "harness.list", "harness.grep", "harness.read", "harness.propose", "harness.proposals",
   "mind.think", "mind.journal", "mind.goals", "env.record", "env.state"]);   // own node + can improve its own harness
 export const _always = ALWAYS;
 function safeMind(id) { try { return mindContext(id); } catch { return ""; } }

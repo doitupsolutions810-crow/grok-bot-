@@ -27,7 +27,8 @@ const MAX_FILES = 20, MAX_BYTES = 200_000;
 
 export function safeRel(p, { write = false } = {}) {
   if (typeof p !== "string" || !p.trim() || p.includes("\0")) throw new Error("path required");
-  const rel = path.posix.normalize(p.replace(/\\/g, "/").replace(/^\/+/, ""));
+  // CI 50361984527: harness.list "src/" printed "src//agents/codex.js"; trailing slashes are dropped
+  const rel = path.posix.normalize(p.replace(/\\/g, "/").replace(/^\/+/, "")).replace(/\/+$/, "") || ".";
   if (rel.startsWith("..") || path.isAbsolute(rel)) throw new Error("path must stay inside the harness");
   if (DENY.test(rel)) throw new Error(`${rel} is off-limits to agents`);
   const top = rel.split("/")[0];
@@ -228,6 +229,28 @@ export function harnessTools() {
       async run({ id } = {}) {
         if (id) { const p = readProposal(id); return p ? { ...p, files: p.files.map(f => f.path) } : { error: "no such proposal" }; }
         return { proposals: listProposals({ limit: 30 }) };
+      }
+    },
+    {
+      name: "harness.grep",
+      description: "Search your own harness source for a word or regular expression (like grep -rn), in src, tests, skills, config, scripts or docs. The source is not on your node, so grep there finds nothing: use this.",
+      parameters: { type: "object", properties: { pattern: { type: "string" }, dir: { type: "string" }, ignoreCase: { type: "boolean" } }, required: ["pattern"] },
+      async run({ pattern, dir = "src", ignoreCase = true } = {}) {
+        try {
+          if (typeof pattern !== "string" || !pattern.trim() || pattern.length > 200) return { error: "pattern required (1-200 chars)" };
+          let re; try { re = new RegExp(pattern, ignoreCase ? "i" : ""); } catch { re = new RegExp(pattern.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), ignoreCase ? "i" : ""); }
+          const rel = safeRel(dir), abs = path.join(ROOT(), rel), hits = []; let files = 0;
+          const scan = (f, r) => { if (hits.length >= 200 || DENY.test(r) || files >= 2000) return; files++;
+            let t; try { if (fs.statSync(f).size > MAX_BYTES) return; t = fs.readFileSync(f, "utf8"); } catch { return; }
+            t.split("\n").forEach((line, i) => { if (hits.length < 200 && re.test(line)) hits.push(`${r}:${i + 1}: ${line.trim().slice(0, 200)}`); }); };
+          const walk = (d, r) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+            if (e.name === "node_modules" || e.name.startsWith(".")) continue;
+            const rr = `${r}/${e.name}`; if (DENY.test(rr)) continue;
+            if (e.isDirectory()) walk(path.join(d, e.name), rr); else scan(path.join(d, e.name), rr);
+          } };
+          if (fs.statSync(abs).isDirectory()) walk(abs, rel); else scan(abs, rel);
+          return { pattern, dir: rel, files, matches: hits.length, hits, ...(hits.length ? {} : { hint: `no line in ${rel} matches; try another word or dir` }) };
+        } catch (e) { return { error: e.message }; }
       }
     }
   ];

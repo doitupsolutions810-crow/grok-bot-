@@ -18,6 +18,7 @@ const HINTS = {
   "node.mcp": "mcp server tool protocol",
   "harness.list": "harness own source code yourself improve upgrade capabilities",
   "harness.read": "harness own source code read yourself improve",
+  "harness.grep": "harness own source code search grep find word edge cases",
   "harness.propose": "harness propose upgrade improve fix yourself new tool skill patch code",
   "harness.proposals": "harness proposals status upgrade",
   "team.say": "team teammate tell share message colleague council",

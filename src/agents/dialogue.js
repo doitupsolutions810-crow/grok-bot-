@@ -156,6 +156,11 @@ NOT_A_FINDING.push(/\b(playbook|skill)\b.{0,60}?\b(is\s+designed\s+to|is\s+(cruc
 NOT_A_FINDING.push(/\b(knowledge\s+)?board\b.{0,40}?\b(does\s+not|doesn't)\s+(contain|have|hold|show|list)\b/i);
 NOT_A_FINDING.push(/\b(will|would)\s+be\s+(a|the|our)\s+(key|next|logical|natural|important|critical|good)\s+(next\s+)?step\b/i);
 
+// CI 50197258548: "…are both possible and successful with the MCP agent commands", "The environment setup
+// already includes the capability to…", "By uniquely naming agents … we can thoroughly test…"
+NOT_A_FINDING.push(/\b(are|is)\s+(both\s+)?possible\s+and\s+successful\b|\balready\s+includes\s+the\s+capabilit(y|ies)\b|\bMCP\s+agent\s+commands?\b/i);
+NOT_A_FINDING.push(/\bwe\s+can\s+(thoroughly\s+|effectively\s+|fully\s+)?(test|validate|verify|ensure)\b/i);
+
 // CI 50167157711: "A good starting point would be to create a simple test plan…" (advice, not a finding)
 NOT_A_FINDING.push(/\b(a\s+)?(good|great|solid|sensible|natural|logical|reasonable)\s+(starting\s+point|first\s+step|place\s+to\s+(start|begin))\s+(would|could|might|will|is)\b/i);
 
@@ -281,9 +286,19 @@ export function echoesMission(t, missionText) {
   return w.filter(x => M.has(x)).length / w.length >= 0.8;
 }
 
+// CI 50197258548: three agents filed "Users can create agents … using the MCP agent commands." after
+// telling each other to run `mcp.agent.create --name test_agent`, a command that exists nowhere. A finding
+// that names a tool in one of the system's namespaces must name a real one.
+const NS = /\b(mcp|node|team|skill|harness|mind|web|github|env|rag|task|memory|voice)\.[a-z_]+(?:\.[a-z_]+)*\b/gi;
+const REAL = /^(node\.(exec|service|info|mcp|js)|team\.(say|inbox|knowledge|ask|spawn)|skill\.(list|load)|harness\.(list|read|propose)|mind\.(think|journal|goals)|web\.(search|fetch|scrape)|github\.(search|read)|mcp\.(remote|filesystem(\.[a-z_]+)?|git(\.[a-z_]+)?)|env\.(record|state)|(rag|task|memory|voice)\.[a-z_]+)$/i;
+const FILE_EXT = /\.(js|mjs|cjs|ts|json|md|py|sh|ya?ml|txt|log|csv)$/i;
+export function inventedTools(t) {
+  return [...new Set((String(t || "").match(NS) || []).filter(n => !FILE_EXT.test(n) && !REAL.test(n)))];
+}
 export function isFinding(t) {
   const s = String(t || "").trim();
   if (s.length < 20 || /\?\s*$/.test(s)) return false;
+  if (inventedTools(s).length) return false;
   return !NOT_A_FINDING.some(re => re.test(s));
 }
 const words = s => new Set(String(s).toLowerCase().match(/[a-z0-9]{3,}/g) || []);

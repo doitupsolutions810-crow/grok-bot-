@@ -2642,3 +2642,18 @@ test("eureka board: 'board does not contain any entries' and 'will be a key next
   assert.equal(D.isFinding("Automating the setup of Docker containers for each node and running tests across these nodes will be a key next step."), false);
   assert.equal(D.isFinding("node.exec with timeoutSec 0 on grok-node-api runs with the 30 s default instead of failing (exitCode 0)."), true);
 });
+
+// ================= round 58: CI 50197258548 — eurekas built on an invented `mcp.agent.create` command =================
+test("eureka board: a finding that names a tool the system does not have is refused; real tool names and file names pass", async () => {
+  const D = await import("../../src/agents/dialogue.js");
+  assert.deepEqual(D.inventedTools("run `mcp.agent.create --name test_agent` then mcp.agent.execute"), ["mcp.agent.create", "mcp.agent.execute"]);
+  assert.deepEqual(D.inventedTools("node.exec and mcp.filesystem.write_file in node.js, see team.json"), []);
+  for (const t of [
+    "Users can create agents and execute custom instructions on their own nodes using the MCP agent commands.",
+    "Naming agents uniquely and executing custom instructions are both possible and successful with the MCP agent commands.",
+    "The environment setup already includes the capability to create, name, and execute custom instructions for agents using MCP agent commands.",
+    "By uniquely naming agents and executing custom instructions, we can thoroughly test and validate the system's ability to handle complex agent interactions.",
+    "Running mcp.agent.create --name test_agent returns the new agent id on the node.",
+  ]) assert.equal(D.isFinding(t), false, t);
+  assert.equal(D.isFinding("node.exec `ls /app/tests` on grok-node-api lists test_edgecases_v018.py and test_edgecases_v019.py."), true);
+});

@@ -2643,3 +2643,12 @@ test("unbackedSuccess: 'initiated successfully', 'I have proposed', 'I have disc
   const proposed = [...talk, { agent: "grok-main", kind: "tool_result", text: "harness.propose: queued p-12", data: { tool: "harness.propose", ok: true } }];
   assert.equal(D.unbackedSuccess("I have proposed a new test plan for interrupted uploads.", "grok-main", proposed), false);
 });
+
+// ================= round 57: user agents' custom instructions must reach the model, and the Lattice must show it =================
+test("toAgent: a user agent's name and custom instructions land in the system prompt, after the base", async () => {
+  const R = await import("../../src/agents/registry.js");
+  const a = R.toAgent({ id: "net-scout", name: "Net Scout", job: "network-connected edge testing", instructions: "  Report only what a tool returned.  " });
+  assert.match(a.systemPrompt, /^You are Net Scout\b/);
+  assert.ok(a.systemPrompt.endsWith("Custom instructions from your owner (follow these):\nReport only what a tool returned."));
+  assert.ok(!R.toAgent({ id: "x", name: "X", job: "j", instructions: "   " }).systemPrompt.includes("Custom instructions"));
+});

@@ -83,6 +83,32 @@ jobs:
           grep -q 'mem=268435456' inspect.txt && grep -q 'PROBE=yes' inspect.txt
           echo "::notice title=agent nodes::$(cat exec.json | head -c 300) | $(cat status.json | head -c 200)"
 
+      - name: User agents (create, name, custom instructions; live API edge cases)
+        timeout-minutes: 5
+        run: |
+          set -e
+          code() { curl -sS -o resp.json -w '%{http_code}' -H "authorization: Bearer $API_TOKEN" -X "$1" "http://localhost:3000/api/$2" -H 'content-type: application/json' ${3:+-d "$3"}; }
+          ok=0; bad=0; log=""
+          expect() { got=$(code "$2" "$3" "$4"); if [ "$got" = "$1" ]; then ok=$((ok+1)); else bad=$((bad+1)); log="$log [$5: want $1 got $got $(head -c 160 resp.json)]"; fi; }
+          INSTR='You are the team network scout. Use the most advanced network-connected tooling you actually have (node.exec with curl, web search and fetch, github, mcp.remote) and report only what a tool returned. Continue even longer, more robust, test against even more edge cases and fix along the way.'
+          expect 201 POST agents "$(node -e 'console.log(JSON.stringify({name:"Net Scout",job:"network-connected edge testing",instructions:process.argv[1]}))' "$INSTR")" create
+          expect 200 GET agents/net-scout "" read
+          node -e 'const a=require("./resp.json"); const b=a.agent||a; if(b.name!=="Net Scout"||!String(b.instructions).startsWith("You are the team network scout")||!String(b.effectivePrompt||"").includes("Custom instructions from your owner")) {console.error("name/instructions not stored", JSON.stringify(b).slice(0,300)); process.exit(1)}'
+          expect 409 POST agents '{"name":"net scout","job":"dup, other case"}' duplicate-name
+          expect 400 POST agents '{"name":"","job":"x"}' empty-name
+          expect 400 POST agents "{\"name\":\"$(printf 'n%.0s' $(seq 1 65))\",\"job\":\"x\"}" name-65-chars
+          expect 400 POST agents '{"name":"No Job"}' no-job-no-instructions
+          expect 400 POST agents "$(node -e 'console.log(JSON.stringify({name:"Huge",instructions:"x".repeat(8001)}))')" instructions-8001
+          expect 201 POST agents "$(node -e 'console.log(JSON.stringify({name:"Café Ünïcode 🚀",job:"unicode names"}))')" unicode-name
+          expect 201 POST agents "$(node -e 'console.log(JSON.stringify({name:"Ctrl\u0007Chars",job:"x",instructions:"line1\u0000\nline2"}))')" control-chars
+          node -e 'const a=require("./resp.json"); const b=a.agent||a; if(/[\u0000\u0007]/.test(JSON.stringify(b.name)+b.instructions)) {console.error("control chars kept"); process.exit(1)}'
+          expect 200 PATCH agents/net-scout "$(node -e 'console.log(JSON.stringify({instructions:process.argv[1]+" Speak plainly."}))' "$INSTR")" patch-instructions
+          expect 403 PATCH agents/grok-main '{"name":"Hijack"}' core-read-only
+          expect 404 DELETE agents/no-such-agent-xyz "" delete-missing
+          expect 400 POST agents '[1,2]' array-body
+          echo "::notice title=user agents::$ok passed, $bad failed$log"
+          [ "$bad" = 0 ]
+
       - name: Team council (real agents talk, use their tools, record eurekas)
         timeout-minutes: 20
         run: |
@@ -120,7 +146,7 @@ jobs:
         timeout-minutes: 25
         run: |
           curl -fsS -H "authorization: Bearer $API_TOKEN" -X POST http://localhost:3000/api/lattice/session -H 'content-type: application/json' \
-            -d '{"minutes":10,"agents":["grok-main","edge-critic","grok-scout","grok-engineer"]}' | tee session.json
+            -d '{"minutes":10,"agents":["grok-main","edge-critic","grok-scout","grok-engineer","net-scout"]}' | tee session.json
           for i in $(seq 1 150); do
             active=$(curl -fsS -H "authorization: Bearer $API_TOKEN" http://localhost:3000/api/lattice/session | node -pe 'JSON.parse(require("fs").readFileSync(0)).active')
             [ "$active" = "false" ] && break; sleep 10
@@ -137,7 +163,7 @@ jobs:
             console.log(`session: ${s.cycles} cycles, ${h.length} highlights`);
           '
           # each agent's mind after the session: its reasoning, lessons and self-set goals
-          for a in grok-main edge-critic grok-scout grok-engineer; do
+          for a in grok-main edge-critic grok-scout grok-engineer net-scout; do
             curl -fsS -H "authorization: Bearer $API_TOKEN" "http://localhost:3000/api/lattice/minds/$a" -o "mind-$a.json" || true
           done
           curl -fsS -H "authorization: Bearer $API_TOKEN" "http://localhost:3000/api/lattice/events?kind=reasoning&limit=500" -o reasoning.json || true
@@ -151,6 +177,37 @@ jobs:
               for (const g of (m.goals || []).slice(-2)) console.log(`::notice title=mind ${m.agent} goal::${esc(g.text).slice(0, 300)}${g.done ? " (met)" : ""}`);
             }
             console.log(`reasoning: ${r.length} shown`);
+          '
+
+      - name: Lattice deep monitor (per-agent thinking, tool use, failures, unbacked claims, custom instructions)
+        if: always()
+        run: |
+          [ -f lattice-all.json ] || exit 0
+          node -e '
+            const ev = require("./lattice-all.json").events || [], fs = require("fs");
+            const esc = t => String(t).replace(/\s+/g, " ").replace(/%/g, "%25");
+            const by = {};
+            for (const e of ev) {
+              const a = by[e.agent || "?"] ||= { kinds: {}, ok: {}, fail: {}, unverified: 0, custom: 0, said: 0 };
+              a.kinds[e.kind] = (a.kinds[e.kind] || 0) + 1;
+              if (e.kind === "tool_result") { const t = e.data?.tool || String(e.text).split(":")[0]; const bad = e.data?.ok === false || /:\s*error:/i.test(e.text || ""); (bad ? a.fail : a.ok)[t] = ((bad ? a.fail : a.ok)[t] || 0) + 1; }
+              if (e.kind === "thought" && /^\(unverified/.test(e.text || "")) a.unverified++;
+              if (e.kind === "prompt" && e.data?.custom) a.custom++;
+              if (e.kind === "say") a.said++;
+            }
+            const md = ["## Lattice deep monitor", "| agent | prompts (custom instr.) | thoughts | reasoning | tool calls | tools ok | tools failed | said | eurekas | unverified claims |", "|---|---|---|---|---|---|---|---|---|---|"];
+            const fmt = o => Object.entries(o).sort((x, y) => y[1] - x[1]).map(([k, v]) => `${k}×${v}`).join(", ") || "-";
+            for (const [n, a] of Object.entries(by)) {
+              const k = a.kinds;
+              md.push(`| ${n} | ${k.prompt || 0} (${a.custom}) | ${k.thought || 0} | ${k.reasoning || 0} | ${k.tool_call || 0} | ${fmt(a.ok)} | ${fmt(a.fail)} | ${a.said} | ${k.eureka || 0} | ${a.unverified} |`);
+              if (n !== "?") console.log(`::notice title=deep ${n}::prompts ${k.prompt || 0} (custom instructions in ${a.custom}); tool calls ${k.tool_call || 0}; ok ${esc(fmt(a.ok))}; failed ${esc(fmt(a.fail))}; said ${a.said}; eurekas ${k.eureka || 0}; unverified claims ${a.unverified}`);
+            }
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md.join("\n") + "\n");
+            const ns = by["net-scout"];
+            if (!ns) console.log("::warning title=deep net-scout::the user-created agent took no turn in the session");
+            else if (!ns.custom) console.log("::warning title=deep net-scout::net-scout ran but no prompt carried its custom instructions");
+            for (const e of ev.filter(e => e.agent === "net-scout" && ["say", "eureka", "tool_call"].includes(e.kind)).slice(-4))
+              console.log(`::notice title=net-scout ${e.kind}::${esc(e.text).slice(0, 600)}`);
           '
 
       - name: Upload the agents' full logs

@@ -164,7 +164,10 @@ export async function runAgent(agent, userMessage, tools, opts = {}) {
 
   // the Lattice follows every agent: what it was asked, what it thinks, what it does
   if (!resume) lattice.record("prompt", { agent: ctx.agent, runId: opts.runId, text: String(userMessage ?? ""),
-    data: { system: String(agent.systemPrompt || "").slice(0, 300), tools: offered.map(t => t.name), granted: available.length } });
+    data: { system: String(agent.systemPrompt || "").slice(0, 300), tools: offered.map(t => t.name), granted: available.length,
+      // the owner's custom instructions sit after the base prompt, past the 300-char cut: record that they reached the model
+      custom: typeof agent.instructions === "string" && agent.instructions.trim() && String(agent.systemPrompt || "").includes(agent.instructions.trim())
+        ? agent.instructions.trim().slice(0, 200) : "" } });
 
   let nudged = false;
   for (let step = 0; step < maxSteps; step++) {

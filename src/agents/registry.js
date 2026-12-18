@@ -42,6 +42,7 @@ export function writeConfig(cfg) {
   const tmp = `${FILE()}.tmp-${process.pid}`;
   writeFileSync(tmp, JSON.stringify(cfg, null, 2));
   renameSync(tmp, FILE());
+  lastGood = structuredClone(cfg);   // a torn file later must fall back to what we just wrote, not an older read
   reload();
 }
 export function reload() { cache = null; }

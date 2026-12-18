@@ -917,3 +917,40 @@ test("A24: UI run timeline and runs list escape agent names / event fields (stor
   assert.ok(!/\$\{r\.(runId|started)\}/.test(list), "runs list interpolates unescaped fields");
   assert.ok(!/onclick="openRun\('\$/.test(list), "inline JS string with run id");
 });
+
+// ---- round A25 ----
+test("A25: export (GET) then import (POST) under a new name round-trips unicode/emoji/instructions exactly", async () => {
+  const src = await call("POST", "/agents", { name: "Экспорт 🦉", emoji: "🦉", job: "ищет", instructions: "Line1\nLine2 “quotes” 日本語 \u202e<b>x</b>" });
+  assert.equal(src.status, 201, JSON.stringify(src.body));
+  const got = (await call("GET", `/agents/${src.body.id}`)).body;
+  const copy = await call("POST", "/agents", { name: "Экспорт копия", emoji: got.emoji, job: got.job, instructions: got.instructions, tools: got.tools });
+  assert.equal(copy.status, 201, JSON.stringify(copy.body));
+  const c = (await call("GET", `/agents/${copy.body.id}`)).body;
+  for (const k of ["emoji", "job", "instructions"]) assert.equal(c[k], got[k], k);
+  assert.notEqual(c.id, got.id);
+});
+test("A25: deleted agent leaves no stale lookup (id, name, trigger) and chat to it is a clean 4xx", async () => {
+  const a = await call("POST", "/agents", { name: "Ghost Agent", instructions: "boo", trigger: "@ghosty" });
+  assert.equal(a.status, 201, JSON.stringify(a.body));
+  assert.equal((await call("DELETE", `/agents/${a.body.id}`)).status, 200);
+  assert.equal(registry.getAgent(a.body.id), null);
+  assert.equal(registry.getAgent("Ghost Agent"), null);
+  const r = await call("POST", "/chat", { agentId: a.body.id, message: "hi" });
+  assert.ok(r.status >= 400 && r.status < 500, `status ${r.status} ${JSON.stringify(r.body)}`);
+  const again = await call("POST", "/agents", { name: "Ghost Agent 2", instructions: "boo", trigger: "@ghosty" });
+  assert.equal(again.status, 201, "trigger of a deleted agent must be reusable");
+});
+test("A25: corrupt roster keeps serving the last good copy, GET never rewrites, a copy of the broken file is saved", async () => {
+  const { readdirSync } = await import("node:fs");
+  await call("POST", "/agents", { name: "Survivor", instructions: "x" });
+  const good = readFileSync(process.env.AGENTS_FILE, "utf8");
+  try {
+    writeFileSync(process.env.AGENTS_FILE, "{ \"bots\": [ {\"id\":");   // torn write
+    registry.reload();
+    const r = await call("GET", "/agents");
+    assert.equal(r.status, 200);
+    assert.ok(r.body.bots.some(b => b.name === "Survivor"), "last good roster must still be served");
+    assert.equal(readFileSync(process.env.AGENTS_FILE, "utf8"), "{ \"bots\": [ {\"id\":", "a GET must not rewrite the file");
+    assert.ok(readdirSync(tmp).some(f => f.includes(".corrupt-")), "broken file copy saved");
+  } finally { writeFileSync(process.env.AGENTS_FILE, good); registry.reload(); }
+});

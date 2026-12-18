@@ -587,3 +587,17 @@ test("A14: name of exactly 64 chars (astral) is accepted; 65 refused; emoji-only
   assert.match(a.body.id, /^agent-/);
   assert.equal((await call("POST", "/agents", { name: n64 + "Ж", job: "x" })).status, 400);
 });
+
+// ---- round A15 ----
+test("A15: council given an agent by id and by name (or two cases) seats it once", async () => {
+  const c = await call("POST", "/agents", { name: "Совет Тест", job: "council seat", instructions: "be brief" });
+  assert.equal(c.status, 201);
+  const id = c.body.agent?.id || c.body.id;
+  const r = await call("POST", "/council", { topic: "dup seats", agents: [id, "Совет Тест", "совет тест", "grok-main"], rounds: 1 });
+  assert.equal(r.status, 200);
+  const speakers = (r.body.dialogue || []).filter(m => m.kind !== "human").map(m => m.from);
+  assert.equal(speakers.filter(s => s === id).length, 1, `agent spoke ${speakers.filter(s => s === id).length}x: ${speakers}`);
+  // only one distinct agent besides grok-main => still a valid 2-seat council
+  const solo = await call("POST", "/council", { topic: "one agent twice", agents: [id, "Совет Тест"] });
+  assert.notEqual(solo.status, 200, "a council of one agent listed twice must be refused");
+});

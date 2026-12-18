@@ -452,7 +452,8 @@ export function dropSelfAddress(text, agent = {}) {
 export async function council({ topic, agents, rounds = 1, runAgent, tools, getAgent, runId = "" }) {
   topic = clean(topic, 2000);
   if (!topic) throw new Error("topic required");
-  const roster = [...new Set((Array.isArray(agents) ? agents : []).map(a => String(a)))].map(getAgent).filter(Boolean).slice(0, 6);
+  // one seat per agent: the same agent named by id, by name or in another case sits once
+  const roster = (() => { const seat = new Set(); return (Array.isArray(agents) ? agents : []).map(a => getAgent(String(a))).filter(a => a && !seat.has(a.id) && seat.add(a.id)).slice(0, 6); })();
   if (roster.length < 2) throw new Error("a council needs at least 2 known agents");
   rounds = Math.min(Math.max(1, Math.floor(Number(rounds)) || 1), 4);
   runId = runId || `council-${Date.now().toString(36)}`;

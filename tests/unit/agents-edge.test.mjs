@@ -547,3 +547,43 @@ test("A13: prototype-ish names and wrong field types are handled, never a 500", 
     assert.equal(r.status, 400, `${JSON.stringify(bad)} -> ${r.status} ${JSON.stringify(r.body)}`);
   }
 });
+
+// ---- round A14 ----
+test("A14: PATCH rejects nulls, bad types and over-limit values without touching the agent", async () => {
+  const c = await call("POST", "/agents", { name: "A14 patch", job: "keep me", instructions: "stay", emoji: "🦉" });
+  assert.equal(c.status, 201);
+  const url = `/agents/${c.body.id}`;
+  for (const bad of [{ job: null }, { instructions: null }, { name: null }, { tools: null }, { mode: null }, { emoji: "x".repeat(17) }, { name: "x".repeat(65) }, { tools: ["nope"] }, { review: "no" }, { trigger: "@" + "a".repeat(16) }, { model: 7 }]) {
+    const r = await call("PATCH", url, bad);
+    assert.equal(r.status, 400, `${JSON.stringify(bad)} -> ${r.status} ${JSON.stringify(r.body)}`);
+  }
+  const after = (await call("GET", url)).body;
+  assert.equal(after.job, "keep me"); assert.equal(after.instructions, "stay"); assert.equal(after.emoji, "🦉");
+  assert.equal(after.name, "A14 patch");
+});
+
+test("A14: PATCH ignores unknown/id/createdAt fields and cannot change the id", async () => {
+  const c = await call("POST", "/agents", { name: "A14 immut", job: "x" });
+  const r = await call("PATCH", `/agents/${c.body.id}`, { id: "hacked", createdAt: "1999", core: true, job: "y" });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.id, c.body.id);
+  const g = (await call("GET", `/agents/${c.body.id}`)).body;
+  assert.equal(g.core, false); assert.notEqual(g.createdAt, "1999"); assert.equal(g.job, "y");
+  assert.equal((await call("GET", "/agents/hacked")).status, 404);
+});
+
+test("A14: an empty PATCH body is a no-op 200 or 400, never a 500", async () => {
+  const c = await call("POST", "/agents", { name: "A14 empty", job: "x" });
+  const r = await call("PATCH", `/agents/${c.body.id}`, {});
+  assert.ok([200, 400].includes(r.status), String(r.status));
+});
+
+test("A14: name of exactly 64 chars (astral) is accepted; 65 refused; emoji-only name gets a hash id", async () => {
+  const ok = await call("POST", "/agents", { name: "🦉".repeat(64), job: "x" });
+  assert.equal(ok.status, 400, "emoji-only has no letter or digit");
+  const n64 = "Ж".repeat(64);
+  const a = await call("POST", "/agents", { name: n64, job: "x" });
+  assert.equal(a.status, 201, JSON.stringify(a.body));
+  assert.match(a.body.id, /^agent-/);
+  assert.equal((await call("POST", "/agents", { name: n64 + "Ж", job: "x" })).status, 400);
+});

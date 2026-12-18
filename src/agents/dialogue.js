@@ -228,14 +228,29 @@ export function untriedToolClaim(text, agent, recentEvents = null) {
   return !tools.some(tool => tried.some(x => x.includes(tool)));
 }
 
+// CI 50191220873 (round 55 run, crowos): session highlights that were plans, guesses or empty status, not findings.
+NOT_A_FINDING.push(
+  // "…no recorded edge cases… This suggests that our current understanding… is complete." An empty board proves nothing.
+  /\b(suggests|means|shows|indicates|confirms)\s+that\s+(our|the)\s+(current\s+)?(understanding|knowledge|coverage|picture)\b[^.]{0,120}\b(complete|sufficient|comprehensive|thorough)\b/i,
+  // "I have discovered that simulating… with curl… can be a powerful way to test…": a method guessed, nothing run
+  /\b(discovered|found|learned|realized|noticed)\s+that\b[^.]{0,200}\b(can|could|may|might|would)\s+be\s+(a|an)\s+([a-z-]+\s+){0,2}(way|approach|method|tool|technique|starting point)\b/i,
+  // "I need to test…", "I will use the network simulation tool available on my node…", "I will first check…"
+  /^(i|we)\s+(need|plan|intend|want|aim|hope)\s+to\b/i,
+  /\b(i|we)\s+will\s+(first\s+|then\s+|now\s+)?(use|run|test|check|look|create|write|try|start|begin|simulate|validate|investigate|explore|examine)\b/i,
+  // "Creating a new agent… is a solid starting point."
+  /\bis\s+a\s+(solid|good|great|natural|sensible|reasonable)\s+(starting point|first step|place to start|foundation)\b/i,
+  // "The new agent creation and validation process has been initiated successfully." Status with nothing in it.
+  /\b(process|task|effort|work|step|plan)\s+(has|have)\s+been\s+(initiated|started|kicked off|launched|set in motion|begun)(\s+successfully)?\s*[.!]?$/i,
+);
+
 // CI 50135765536: grok-main filed "The system successfully created an agent." when its only tool call was
 // an invented mcp.filesystem.append_file. A claim that something was done needs a tool call of the agent's
 // own that worked; without one it is a story, not a finding.
 // CI 50167157711 (round 53 run): "The draft test plan… has been shared with the team" and "I've drafted the
 // agenda for our meeting…" when the only calls were team.knowledge and team.say: no plan, file or card
 // existed. Drafting, sharing, sending, testing and verifying are claims of work too, active or passive.
-const DONE_VERBS = "created|added|installed|ran|run|executed|deployed|written|wrote|updated|built|fixed|patched|started|launched|drafted|shared|sent|prepared|completed|finished|tested|verified|confirmed|scheduled|uploaded|saved|implemented";
-const DONE = new RegExp(`\\b(successfully|i\\s+have|i've|we\\s+have|we've|(has|have)\\s+(now\\s+)?been)\\s+(${DONE_VERBS})\\b`, "i");
+const DONE_VERBS = "created|added|installed|ran|run|executed|deployed|written|wrote|updated|built|fixed|patched|started|launched|drafted|shared|sent|prepared|completed|finished|tested|verified|confirmed|scheduled|uploaded|saved|implemented|initiated|proposed|stored|recorded|discovered";
+const DONE = new RegExp(`\\b(successfully|i\\s+have|i've|we\\s+have|we've|(has|have)\\s+(now\\s+)?been)\\s+(${DONE_VERBS})\\b|\\b(${DONE_VERBS})\\s+successfully\\b`, "i");
 export function unbackedSuccess(text, agent, recentEvents = null) {
   if (!DONE.test(String(text ?? ""))) return false;
   let evs = recentEvents;

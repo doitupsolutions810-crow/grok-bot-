@@ -2616,3 +2616,30 @@ test("unbackedSuccess: drafted/shared/sent/tested claims, active or passive, nee
   assert.equal(D.unbackedSuccess("I've drafted test_large_inputs.py and ran it: 3 passed.", "grok-main", acted), false);
   assert.equal(D.unbackedSuccess("The board shows 4 eurekas from edge-critic.", "grok-main", talkOnly), false, "not a claim of work");
 });
+
+// ================= round 56: CI 50191220873 (crowos) — plans, guessed methods and empty status in session highlights =================
+test("isFinding: an empty board as proof, a guessed method, plans and empty status are not findings", async () => {
+  const D = await import("../../src/agents/dialogue.js");
+  for (const s of [
+    "Based on the team.knowledge call, there are no recorded edge cases or issues related to interrupted file uploads. This suggests that our current understanding of the system's behavior in such scenarios is complete.",
+    "I have discovered that simulating network interruptions using `curl` with `--connect-timeout` and `--retry` options can be a powerful way to test the robustness of our file upload process.",
+    "I need to test the file upload process under simulated network interruptions to ensure its robustness.",
+    "I will use the network simulation tool available on my node to run tests and observe the outcomes.",
+    "I will first check the current capabilities of the system to see if agents can be created and instructions written.",
+    "Creating a new agent and validating its basic functionalities is a solid starting point.",
+    "The new agent creation and validation process has been initiated successfully.",
+  ]) assert.equal(D.isFinding(s), false, s);
+  for (const s of [
+    "I learned the kernel version of the sandbox is 7.0.0-1018-aws and that 47% of the /workspace filesystem is used.",
+    "node.exec on grok-node-api printed 'hello from api PROBE=unset' and the ticker service is active (running).",
+  ]) assert.equal(D.isFinding(s), true, s);
+});
+test("unbackedSuccess: 'initiated successfully', 'I have proposed', 'I have discovered' need a call that acts", async () => {
+  const D = await import("../../src/agents/dialogue.js");
+  const talk = [{ agent: "grok-main", kind: "tool_result", text: "team.knowledge: []", data: { tool: "team.knowledge", ok: true } }];
+  for (const s of ["The new agent creation and validation process has been initiated successfully.",
+    "I have proposed a new test plan for interrupted uploads.", "I have discovered that curl --retry can be a powerful way to test uploads."])
+    assert.equal(D.unbackedSuccess(s, "grok-main", talk), true, s);
+  const proposed = [...talk, { agent: "grok-main", kind: "tool_result", text: "harness.propose: queued p-12", data: { tool: "harness.propose", ok: true } }];
+  assert.equal(D.unbackedSuccess("I have proposed a new test plan for interrupted uploads.", "grok-main", proposed), false);
+});

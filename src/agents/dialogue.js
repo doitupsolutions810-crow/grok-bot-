@@ -236,6 +236,10 @@ NOT_A_FINDING.push(
   /\b(empty|no\s+recorded|nothing\s+recorded|no\s+known)\b[^.]{0,120}\b(suggest(s|ing)?|mean(s|ing)?|impl(y|ies|ying)|indicat(es|ing))\s+that\b[^.]{0,120}\b(identified|tested|covered|handled|complete|resolved)\b/i,
   // "…confirming that the environment is correctly set up…", "The environment is correctly configured… without any issues…"
   /\b(environment|system|setup|configuration|everything)\s+is\s+(correctly|properly|fully)\s+(set up|configured|working)\b/i,
+  // CI 50219774786, put on the eureka board: "Given the current state of our knowledge base, we don't have any existing entries that specify edge cases."
+  /\b(we\s+(do\s*n[o']t|don't)\s+have|there\s+are\s+no|(it|the\s+\w+)\s+(has|contains)\s+no)\s+(any\s+)?(existing\s+|recorded\s+)?(entries|records|findings|notes)\b/i,
+  // the standing mission read back as a discovery: "Every agent and spawned agent has its own node, allowing for…"
+  /\bevery\s+agent(\s+and\s+spawned\s+agent)?\s+has\s+its\s+own\s+node\b/i,
   // "I have discovered that simulating… with curl… can be a powerful way to test…": a method guessed, nothing run
   /\b(discovered|found|learned|realized|noticed)\s+that\b[^.]{0,200}\b(can|could|may|might|would)\s+be\s+(a|an)\s+([a-z-]+\s+){0,2}(way|approach|method|tool|technique|starting point)\b/i,
   // "I need to test…", "I will use the network simulation tool available on my node…", "I will first check…"

@@ -2682,3 +2682,30 @@ test("isFinding/highlightText: empty board as proof, 'correctly set up', and unb
   assert.equal(D.unbackedSuccess("Users can successfully create agents with names.", "grok-engineer", talk), true);
   assert.equal(D.isFinding("The command `tee` is attempting to write to `/dev/tty`, which is not a valid device in the node's terminal."), true);
 });
+
+// ================= round 59: CI 50219774786 — near-miss MCP args, phantom "mcp" service, empty-board and mission-echo eurekas =================
+test("coerceArgs: schema-guided aliases, joined line arrays, stringified scalars; nothing else changes", async () => {
+  const { coerceArgs } = await import("../../src/tools/mcp.js");
+  const schema = { type: "object", properties: { path: { type: "string" }, content: { type: "string" }, n: { type: "number" } }, required: ["path", "content"] };
+  assert.deepEqual(coerceArgs({ file_path: "/tmp/a.md", content: ["# Next edge case", "large input"] }, schema), { path: "/tmp/a.md", content: "# Next edge case\nlarge input" });
+  assert.deepEqual(coerceArgs({ path: "/x", content: 42, n: 3 }, schema), { path: "/x", content: "42", n: 3 });
+  assert.deepEqual(coerceArgs({ path: "/x", content: [{ a: 1 }] }, schema), { path: "/x", content: [{ a: 1 }] }, "objects are not flattened");
+  assert.deepEqual(coerceArgs({ path: "/x", file: "/y", content: "c" }, schema), { path: "/x", file: "/y", content: "c" }, "a given property wins over an alias");
+  assert.deepEqual(coerceArgs([1, 2], schema), {});
+  assert.deepEqual(coerceArgs(null, null), {});
+  assert.deepEqual(coerceArgs({ file: "/y" }, { properties: { path: { type: "string" }, file: { type: "string" } } }), { file: "/y" }, "an alias that is itself a property stays put");
+});
+test("serviceScript status: a service never started says not found, and names node.mcp for 'mcp'", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const { serviceScript } = await import("../../src/agents/nodes.js");
+  const out = execFileSync("sh", ["-c", serviceScript("status", "mcp-zz-never")]).toString();
+  assert.match(out, /^not found: no service named mcp-zz-never was ever started on this node \(MCP servers are not services: call node\.mcp/);
+  assert.doesNotMatch(execFileSync("sh", ["-c", serviceScript("status", "web-zz-never")]).toString(), /node\.mcp/);
+});
+test("isFinding: empty-board statements and mission echoes are not discoveries", async () => {
+  const D = await import("../../src/agents/dialogue.js");
+  for (const s of ["Given the current state of our knowledge base, we don't have any existing entries that specify edge cases.",
+    "There are no recorded entries about large inputs in the knowledge base.",
+    "Every agent and spawned agent has its own node, allowing for autonomous testing and development."]) assert.equal(D.isFinding(s), false, s);
+  assert.equal(D.isFinding("The mcp.filesystem.write_file call failed because path was undefined and content was an array."), true);
+});

@@ -38,7 +38,7 @@ async function connectServer(id, cfg) {
     description: t.description || `MCP tool ${t.name} from ${id}`,
     parameters: t.inputSchema && typeof t.inputSchema === "object" ? t.inputSchema : { type: "object", properties: {} },
     async run(args) {
-      const res = await client.callTool({ name: t.name, arguments: args && typeof args === "object" && !Array.isArray(args) ? args : {} });
+      const res = await client.callTool({ name: t.name, arguments: coerceArgs(args, t.inputSchema) });
       // MCP reports tool failures in-band (isError); surface them as errors to the agent
       return res?.isError ? { error: res.content?.map(c => c.text).filter(Boolean).join("\n") || "MCP tool error", content: res.content } : res?.content;
     }
@@ -52,4 +52,22 @@ function withTimeout(promise, ms) {
     timer.unref();
   });
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+// Small models send near-miss arguments. Seen live (CI 50219774786): mcp.filesystem.write_file got
+// path undefined (the model wrote "file_path") and content as an array of lines, and failed twice.
+// Guided by the tool's own schema: fill a missing string property from a common alias, join a list of
+// strings for a string property, and stringify a number or boolean. Anything else passes unchanged.
+const ALIASES = { path: ["file_path", "filePath", "filepath", "file", "filename", "fileName"], content: ["text", "body", "data", "contents"], query: ["q", "search"], url: ["link", "href"] };
+export function coerceArgs(args, schema) {
+  const a = args && typeof args === "object" && !Array.isArray(args) ? { ...args } : {};
+  const props = schema && typeof schema === "object" && schema.properties && typeof schema.properties === "object" ? schema.properties : {};
+  for (const [k, p] of Object.entries(props)) {
+    if (!p || p.type !== "string") continue;
+    if (a[k] === undefined) for (const alt of ALIASES[k] || []) if (a[alt] !== undefined && !(alt in props)) { a[k] = a[alt]; delete a[alt]; break; }
+    const v = a[k];
+    if (Array.isArray(v) && v.every(x => typeof x === "string" || typeof x === "number")) a[k] = v.join("\n");
+    else if (typeof v === "number" || typeof v === "boolean") a[k] = String(v);
+  }
+  return a;
 }

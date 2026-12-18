@@ -172,7 +172,9 @@ export function serviceScript(action, name, command = "") {
     case "start": return start;
     case "stop": return stop;
     case "restart": return `${stop}; ${start}`;
-    case "status": return `if ${alive}; then echo "active (running) pid $(cat ${pid})"; else echo "inactive (dead)"; fi`;
+    case "status": return `if ${alive}; then echo "active (running) pid $(cat ${pid})"; elif [ -f ${cmdf} ]; then echo "inactive (dead)"; ` +
+      // CI 50219774786: edge-critic asked status of "mcp", read "inactive (dead)" and set out to start a service that never existed
+      `else echo "not found: no service named ${name} was ever started on this node${/mcp/i.test(name) ? " (MCP servers are not services: call node.mcp with action servers)" : ""}"; fi`;
     case "logs": return `tail -n 100 ${log} 2>/dev/null || echo "(no logs)"`;
     case "list": return `mkdir -p /var/run/agent-svc; for f in /var/run/agent-svc/*.cmd; do [ -e "$f" ] || continue; n=$(basename "$f" .cmd); ` +
       `p=/var/run/agent-svc/$n.pid; if [ -f "$p" ] && kill -0 "$(cat "$p")" 2>/dev/null; then echo "$n active"; else echo "$n inactive"; fi; done`;

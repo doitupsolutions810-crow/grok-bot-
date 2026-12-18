@@ -601,3 +601,44 @@ test("A15: council given an agent by id and by name (or two cases) seats it once
   const solo = await call("POST", "/council", { topic: "one agent twice", agents: [id, "Совет Тест"] });
   assert.notEqual(solo.status, 200, "a council of one agent listed twice must be refused");
 });
+
+// ---- round A16 ----
+test("A16: a name differing only by Unicode normalization (NFC vs NFD) or case clashes with the existing agent", async () => {
+  const nfc = "Caf\u00e9 Агент";
+  const nfd = "Cafe\u0301 Агент";
+  const a = await call("POST", "/agents", { name: nfc, job: "first" });
+  assert.equal(a.status, 201, JSON.stringify(a.body));
+  const b = await call("POST", "/agents", { name: nfd, job: "second" });
+  assert.equal(b.status, 409, `NFD twin created: ${JSON.stringify(b.body)}`);
+  const c = await call("POST", "/agents", { name: nfc.toUpperCase(), job: "third" });
+  assert.equal(c.status, 409, `case twin created: ${JSON.stringify(c.body)}`);
+  const names = (roster().bots || []).map(x => String(x.name).normalize("NFC").toLowerCase());
+  assert.equal(names.filter(n => n === nfc.normalize("NFC").toLowerCase()).length, 1);
+  assert.equal(registry.getAgent(nfd)?.id, a.body.id);
+});
+
+test("A16: renaming an agent to another's NFD-equivalent name is refused", async () => {
+  const x = await call("POST", "/agents", { name: "Zoë Helper", job: "x" });
+  const y = await call("POST", "/agents", { name: "Plain Helper", job: "y" });
+  assert.equal(x.status, 201); assert.equal(y.status, 201);
+  const id = y.body.id;
+  const r = await call("PATCH", `/agents/${id}`, { name: "Zoe\u0308 Helper" });
+  assert.equal(r.status, 409, JSON.stringify(r.body));
+});
+
+test("A16: zero-width/bidi-only names are refused and invisible chars don't make a twin name", async () => {
+  for (const name of ["\u200b\u200b", "\u202e", "\ufeff ", "\u2060"]) {
+    const r = await call("POST", "/agents", { name, job: "x" });
+    assert.equal(r.status, 400, `${JSON.stringify(name)} -> ${r.status}`);
+  }
+  const a = await call("POST", "/agents", { name: "Ghost Writer", job: "x" });
+  assert.equal(a.status, 201);
+  const b = await call("POST", "/agents", { name: "Ghost\u200b Writer", job: "y" });
+  assert.notEqual(b.status, 201, "zero-width twin of an existing name was created");
+});
+
+test("A16: whitespace-only instructions add no Custom instructions block", async () => {
+  const r = await call("POST", "/agents", { name: "Blank Instr", job: "x", instructions: " \n\t  " });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  assert.ok(!registry.getAgent(r.body.id).systemPrompt.includes("Custom instructions"));
+});

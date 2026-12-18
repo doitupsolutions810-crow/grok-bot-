@@ -76,9 +76,9 @@ export function validate(a, { partial = false } = {}) {
     if (typeof a.name !== "string" || !a.name || len(a.name) > LIMITS.name) errs.push(`name required (1–${LIMITS.name} chars)`);
     else if (!/[\p{L}\p{N}]/u.test(a.name)) errs.push("name must contain at least one letter or digit");
   }
-  if (a.job !== undefined && (typeof a.job !== "string" || a.job.length > LIMITS.job)) errs.push(`job must be a string (≤${LIMITS.job} chars)`);
+  if (a.job !== undefined && (typeof a.job !== "string" || len(a.job) > LIMITS.job)) errs.push(`job must be a string (≤${LIMITS.job} chars)`);
   if (!partial && !a.job && !a.instructions) errs.push("give the agent a job or custom instructions");
-  if (a.instructions !== undefined && (typeof a.instructions !== "string" || a.instructions.length > LIMITS.instructions)) errs.push(`instructions must be a string (≤${LIMITS.instructions} chars)`);
+  if (a.instructions !== undefined && (typeof a.instructions !== "string" || len(a.instructions) > LIMITS.instructions)) errs.push(`instructions must be a string (≤${LIMITS.instructions} chars)`);
   const models = MODELS();
   if (a.model !== undefined && a.model !== "" && (typeof a.model !== "string" || (models.length && !models.includes(a.model)))) errs.push(`model must be one of: ${models.join(", ") || "(any string)"}`);
   if (a.tools !== undefined && (!Array.isArray(a.tools) || a.tools.some(t => !ALL_TOOLS.includes(t)))) errs.push(`tools must be from: ${ALL_TOOLS.join(", ")}`);

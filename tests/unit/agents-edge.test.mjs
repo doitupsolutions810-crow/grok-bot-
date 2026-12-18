@@ -335,3 +335,55 @@ test("A5: concurrent PATCH and DELETE on one agent end consistently", async () =
   assert.equal(registry.getAgent(c.body.id), null);
   assert.equal(roster().bots.filter(b => b.id === c.body.id).length, 0);
 });
+
+// ---- round A6 ----
+test("A6: job and instructions limits count characters, not UTF-16 units (emoji count once)", async () => {
+  const ok = await call("POST", "/agents", { name: "Emoji Brief", instructions: "🦉".repeat(8000) });
+  assert.equal(ok.status, 201, JSON.stringify(ok.body));
+  assert.equal((await call("POST", "/agents", { name: "Emoji Brief 2", instructions: "🦉".repeat(8001) })).status, 400);
+  const j = await call("POST", "/agents", { name: "Emoji Job", job: "🔎".repeat(1000) });
+  assert.equal(j.status, 201, JSON.stringify(j.body));
+  assert.equal((await call("POST", "/agents", { name: "Emoji Job 2", job: "🔎".repeat(1001) })).status, 400);
+  const p = await call("PATCH", `/agents/${ok.body.id}`, { instructions: "🦉".repeat(8000) });
+  assert.equal(p.status, 200);
+});
+
+test("A6: trigger handles are matched case-insensitively and a trigger can be cleared with an empty string", async () => {
+  const a = await call("POST", "/agents", { name: "Trig One", job: "j", trigger: "@Owl" });
+  assert.equal(a.status, 201);
+  assert.equal((await call("POST", "/agents", { name: "Trig Two", job: "j", trigger: "@OWL" })).status, 409);
+  const b = await call("POST", "/agents", { name: "Trig Three", job: "j", trigger: "@hawk" });
+  assert.equal((await call("PATCH", `/agents/${b.body.id}`, { trigger: "@owl" })).status, 409);
+  assert.equal((await call("PATCH", `/agents/${a.body.id}`, { trigger: "" })).status, 200);
+  assert.equal((await call("PATCH", `/agents/${b.body.id}`, { trigger: "@owl" })).status, 200);
+});
+
+test("A6: model outside MODELS_REQUIRED is refused on create and PATCH, empty model clears it", async () => {
+  process.env.MODELS_REQUIRED = "small:1b,tiny:1b";
+  try {
+    assert.equal((await call("POST", "/agents", { name: "Bad Model", job: "j", model: "gpt-9" })).status, 400);
+    const a = await call("POST", "/agents", { name: "Good Model", job: "j", model: "tiny:1b" });
+    assert.equal(a.status, 201);
+    assert.equal((await call("PATCH", `/agents/${a.body.id}`, { model: "nope" })).status, 400);
+    assert.equal(registry.getAgent(a.body.id).model, "tiny:1b");
+    assert.equal((await call("PATCH", `/agents/${a.body.id}`, { model: "" })).status, 200);
+    assert.equal((await call("PATCH", `/agents/${a.body.id}`, { model: 5 })).status, 400);
+  } finally { delete process.env.MODELS_REQUIRED; }
+});
+
+test("A6: renaming an agent mid-flight keeps its id, chat by old name stops, by new name and id works", async () => {
+  const a = await call("POST", "/agents", { name: "Before Name", job: "j" });
+  const id = a.body.id;
+  assert.equal((await call("PATCH", `/agents/${id}`, { name: "After Name" })).status, 200);
+  assert.equal(registry.findAgent("After Name").id, id);
+  assert.equal(registry.findAgent("Before Name").id, "grok-main");
+  assert.equal(registry.getAgent(id).name, "After Name");
+  assert.match(registry.getAgent(id).systemPrompt, /^You are After Name,/);
+});
+
+test("A6: whitespace-only and control-only fields are refused, not stored as blanks", async () => {
+  assert.equal((await call("POST", "/agents", { name: "Blank Ins", job: "   ", instructions: "\u0000\u0007 " })).status, 400);
+  const a = await call("POST", "/agents", { name: "Has Job", job: "real" });
+  assert.equal((await call("PATCH", `/agents/${a.body.id}`, { job: "  \u0001 " })).status, 400);
+  assert.equal(registry.getAgent(a.body.id).job, "real");
+});

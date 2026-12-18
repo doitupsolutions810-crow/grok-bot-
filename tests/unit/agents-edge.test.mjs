@@ -794,3 +794,34 @@ test("A20: case-only rename works, and a deleted agent's name can be reused", as
   const again = await call("POST", "/agents", { name: "Scout A20", job: "y" });
   assert.equal(again.status, 201, JSON.stringify(again.body));
 });
+
+// ---- round A21 ----
+test("A21: a per-server mcp env is validated like the agent env (reserved names, types, size)", async () => {
+  const bads = [
+    { s: { command: "npx", env: { LD_PRELOAD: "/x.so" } } },
+    { s: { command: "npx", env: { NODE_OPTIONS: "--require /x" } } },
+    { s: { command: "npx", env: { PATH: "/tmp" } } },
+    { s: { command: "npx", env: { AGENT_ID: "grok-main" } } },
+    { s: { command: "npx", env: { "A=B": "x" } } },
+    { s: { command: "npx", env: { lower: "x" } } },
+    { s: { command: "npx", env: { K: 5 } } },
+    { s: { command: "npx", env: { K: "a\0b" } } },
+    { s: { command: "npx", env: { K: "x".repeat(2001) } } },
+    { s: { command: "npx", env: [] } },
+    { s: { command: "npx", env: null } },
+    { s: { command: "npx", env: Object.fromEntries(Array.from({ length: 51 }, (_, i) => ["K" + i, "v"])) } },
+  ];
+  for (const mcp of bads) {
+    const r = await call("POST", "/agents", { name: "Mcp Env A21", job: "x", mcp });
+    assert.equal(r.status, 400, JSON.stringify(mcp).slice(0, 80));
+  }
+  const ok = await call("POST", "/agents", { name: "Mcp Env OK A21", job: "x", mcp: { s: { command: "npx", env: { API_KEY: "abc" } } } });
+  assert.equal(ok.status, 201, JSON.stringify(ok.body));
+});
+
+test("A21: mcp server ids must be lowercase slugs and server config must be an object", async () => {
+  for (const mcp of [{ "Bad Id": { command: "x" } }, { "a.b": { command: "x" } }, { constructor: "x" }, { s: [] }, { s: "npx" }, { s: { command: "a\nb" } }, { s: { command: "x", args: [["y"]] } }]) {
+    const r = await call("POST", "/agents", { name: "Mcp Shape A21", job: "x", mcp });
+    assert.equal(r.status, 400, JSON.stringify(mcp));
+  }
+});

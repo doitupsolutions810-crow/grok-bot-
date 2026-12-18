@@ -26,6 +26,20 @@ export const nodeName = key => PREFIX + (String(key || "main").toLowerCase()
   .replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48) || "main");
 
 // ---------- config validation (used by the agents API too) ----------
+const RESERVED_ENV = /^(LD_[A-Z_]+|PATH|NODE_OPTIONS|DYLD_[A-Z_]+|BASH_ENV|ENV|IFS|AGENT_ID|AGENT_NODE)$/;
+function validateEnv(env, label) {
+  const errs = [];
+  if (!env || typeof env !== "object" || Array.isArray(env)) return [`${label} must be an object of NAME: value`];
+  const keys = Object.keys(env);
+  if (keys.length > 50) errs.push(`${label}: at most 50 variables`);
+  for (const k of keys) {
+    if (!/^[A-Z_][A-Z0-9_]{0,63}$/.test(k)) errs.push(`${label}: bad variable name ${JSON.stringify(k)}`);
+    else if (RESERVED_ENV.test(k)) errs.push(`${label}: ${k} is reserved`);
+    else if (typeof env[k] !== "string" || env[k].length > 2000 || env[k].includes("\0")) errs.push(`${label}.${k} must be a string ≤2000 chars`);
+  }
+  return errs;
+}
+
 export function validateNodeConfig(a = {}) {
   const errs = [];
   const r = a.resources;
@@ -37,18 +51,7 @@ export function validateNodeConfig(a = {}) {
       if (r.pids !== undefined && !(Number.isInteger(r.pids) && r.pids >= 16 && r.pids <= 8192)) errs.push("resources.pids must be an integer 16..8192");
     }
   }
-  if (a.env !== undefined) {
-    if (!a.env || typeof a.env !== "object" || Array.isArray(a.env)) errs.push("env must be an object of NAME: value");
-    else {
-      const keys = Object.keys(a.env);
-      if (keys.length > 50) errs.push("env: at most 50 variables");
-      for (const k of keys) {
-        if (!/^[A-Z_][A-Z0-9_]{0,63}$/.test(k)) errs.push(`env: bad variable name ${JSON.stringify(k)}`);
-        else if (/^(LD_[A-Z_]+|PATH|NODE_OPTIONS|DYLD_[A-Z_]+|BASH_ENV|ENV|IFS|AGENT_ID|AGENT_NODE)$/.test(k)) errs.push(`env: ${k} is reserved`);
-        else if (typeof a.env[k] !== "string" || a.env[k].length > 2000 || a.env[k].includes("\0")) errs.push(`env.${k} must be a string ≤2000 chars`);
-      }
-    }
-  }
+  if (a.env !== undefined) errs.push(...validateEnv(a.env, "env"));
   if (a.network !== undefined && !["bridge", "none"].includes(a.network)) errs.push("network must be bridge or none");
   if (a.mcp !== undefined) {
     if (!a.mcp || typeof a.mcp !== "object" || Array.isArray(a.mcp)) errs.push("mcp must be an object {id: {command, args}}");
@@ -60,12 +63,13 @@ export function validateNodeConfig(a = {}) {
         if (!/^[a-z0-9_-]{1,32}$/.test(id) || id === "__proto__") errs.push(`mcp: bad server id ${JSON.stringify(id)}`);
         else if (!c || typeof c.command !== "string" || !c.command.trim() || (c.args !== undefined && (!Array.isArray(c.args) || c.args.some(x => typeof x !== "string"))))
           errs.push(`mcp.${id} needs {command: string, args?: string[]}`);
-        else if (c.command.length > 200 || c.command.includes("\0") || /^[a-z][a-z0-9+.-]*:\/\//i.test(c.command.trim()))
+        else if (c.command.length > 200 || /[\0\r\n]/.test(c.command) || /^[a-z][a-z0-9+.-]*:\/\//i.test(c.command.trim()))
           errs.push(`mcp.${id}.command must be a local command ≤200 chars, not a URL`);
         else if ((c.args || []).length > 32 || (c.args || []).some(x => x.length > 2000 || x.includes("\0")))
           errs.push(`mcp.${id}.args: at most 32 strings of ≤2000 chars, no NUL`);
         else if (Object.keys(c).some(k => !["command", "args", "env"].includes(k)))
           errs.push(`mcp.${id}: only command, args and env are allowed`);
+        else if (c.env !== undefined) errs.push(...validateEnv(c.env, `mcp.${id}.env`));
       }
     }
   }

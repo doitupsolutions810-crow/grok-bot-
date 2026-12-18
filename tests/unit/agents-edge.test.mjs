@@ -506,3 +506,17 @@ test("A11: agent form surfaces delete failures and network errors instead of fai
   const save = html.slice(html.indexOf('$("f_save").onclick'), html.indexOf('$("f_del").onclick'));
   assert.match(save, /catch/, "save must handle a network failure");
 });
+
+// ---- round A12 ----
+test("A12: a model timeout is a 504 with a retry message, not an opaque 500 'internal error'", async () => {
+  const { jsonErrors } = await import("../../src/middleware/json-errors.js");
+  const h = jsonErrors({ log: () => {} });
+  const run = (err) => { let out; const res = { headersSent: false, status(s) { out = { status: s }; return this; }, json(b) { out.body = b; } }; h(err, { method: "POST", originalUrl: "/api/chat" }, res, () => {}); return out; };
+  const t1 = run(Object.assign(new Error("Request timed out."), { name: "APIConnectionTimeoutError" }));
+  assert.equal(t1.status, 504);
+  assert.match(t1.body.error, /timed out/i);
+  assert.equal(run(new Error("Request timed out.")).status, 504);
+  const other = run(new Error("boom"));
+  assert.equal(other.status, 500);
+  assert.equal(other.body.error, "internal error");
+});

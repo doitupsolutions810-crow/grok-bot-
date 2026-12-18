@@ -95,7 +95,9 @@ const results = [
     if (!clash.error) throw new Error(`POST /bots overwrote ${created.id}: ${JSON.stringify(clash)}`);
     const got = await fetch(`${BASE}/api/agents/${created.id}`).then(j);
     if (!/Start your reply with the word OWL/.test(got.effectivePrompt || "")) throw new Error("instructions lost after the /bots clash");
-    const res = await post("/chat", { agentId: name, message: "Say hello to the team." }).then(j);
+    let res = await post("/chat", { agentId: name, message: "Say hello to the team." }).then(j);
+    // a busy CPU runner can time the 3B model out once; the error must be the clear timeout one, then retry
+    if (!res.answer && /timed out/i.test(res.error || "")) res = await post("/chat", { agentId: name, message: "Say hello to the team." }).then(j);
     if (!res.answer) throw new Error(`no answer from ${name}: ${JSON.stringify(res).slice(0, 300)}`);
     await fetch(`${BASE}/api/agents/${created.id}`, { method: "DELETE" });
     return `${created.id} answered by name (${/^\W*owl\b/i.test(res.answer) ? "followed" : "did not follow"} its instruction): ${res.answer.slice(0, 80)}`;

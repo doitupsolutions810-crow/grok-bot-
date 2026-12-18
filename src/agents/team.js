@@ -6,7 +6,8 @@ import Database from "better-sqlite3";
 import { dataPath } from "../paths.js";
 import { runAgent } from "./runtime.js";
 import { post } from "./dialogue.js";
-import { listBots, upsertBot, getAgent, toAgent } from "./registry.js";
+import { listBots, getAgent, toAgent } from "./registry.js";
+import { createAgent } from "../middleware/agents-crud.js";
 export { toAgent };
 
 const db = new Database(dataPath("bots.db"));
@@ -14,15 +15,11 @@ db.exec(`CREATE TABLE IF NOT EXISTS mailbox (
   id INTEGER PRIMARY KEY, ts TEXT, from_bot TEXT, to_bot TEXT, content TEXT, done INTEGER DEFAULT 0
 )`);
 
-export function createBot({ name, job, instructions, tools, model, mode, review, emoji, trigger }) {
-  const id = String(name || "bot").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "bot";
-  const bot = {
-    id, name, job: job || "", instructions: instructions || "", model: model || "", mode: mode || "chat",
-    review: !!review, emoji: emoji || "🤖", trigger: trigger || "",
-    tools: tools?.length ? tools : ["terminal", "browser", "web.fetch"]
-  };
-  upsertBot(bot);
-  return bot;
+// Same validation and id rules as POST /agents: never overwrites a teammate or takes a core id.
+export function createBot(input) {
+  const out = createAgent(input);
+  if (out.status !== 201) throw new Error(out.body.errors.join("; "));
+  return out.body.agent;
 }
 
 // Chief-of-staff: pick the best-matching specialist by job overlap, else grok-main

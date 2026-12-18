@@ -29,6 +29,8 @@ export function readConfig() {
   if (!Array.isArray(cfg.bots)) cfg.bots = [];
   cfg.agents = cfg.agents.filter(a => a && typeof a.id === "string");
   cfg.bots = cfg.bots.filter(b => b && typeof b.id === "string");
+  // old rosters can hold the same id twice: the first one wins, so lists and lookups agree
+  { const seen = new Set(); cfg.bots = cfg.bots.filter(b => !seen.has(b.id) && seen.add(b.id)); }
   if (!cfg.mcpServers || typeof cfg.mcpServers !== "object") cfg.mcpServers = {};
   lastGood = structuredClone(cfg);
   return cfg;
@@ -107,7 +109,7 @@ export function findAgent(id) {
   const key = String(id ?? "");
   const lower = key.toLowerCase();
   const hit = agents[key] ||
-    bots.find(b => b.id === key || b.name === key) ||
+    bots.find(b => b.id === key) || bots.find(b => b.name === key) ||
     bots.find(b => String(b.name || "").toLowerCase() === lower);
   return toAgent(hit || agents["grok-main"] || Object.values(agents)[0]);
 }
@@ -117,6 +119,6 @@ export function getAgent(id) {
   const { agents, bots } = loadAgents();
   const key = String(id ?? "");
   const lower = key.toLowerCase();
-  const hit = agents[key] || bots.find(b => b.id === key || String(b.name || "").toLowerCase() === lower);
+  const hit = agents[key] || bots.find(b => b.id === key) || bots.find(b => String(b.name || "").toLowerCase() === lower);
   return hit ? toAgent(hit) : null;
 }

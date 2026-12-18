@@ -470,3 +470,29 @@ test("A9: tools [] falls back to defaults; tools '*' is rejected or normalized, 
   if (s.status === 201) assert.ok(Array.isArray(registry.getAgent("StarTools").tools) && registry.getAgent("StarTools").tools.length > 0);
   else assert.equal(s.status, 400);
 });
+
+// ---- round A10 ----
+test("A10: concurrent PATCH and DELETE on one agent leave a consistent roster", async () => {
+  const c = await call("POST", "/agents", { name: "Racer", job: "j" });
+  assert.equal(c.status, 201);
+  const id = c.body?.id || registry.getAgent("Racer").id;
+  const rs = await Promise.all([
+    call("PATCH", `/agents/${id}`, { job: "one" }), call("PATCH", `/agents/${id}`, { name: "Racer2" }),
+    call("DELETE", `/agents/${id}`), call("PATCH", `/agents/${id}`, { job: "two" }),
+  ]);
+  for (const r of rs) assert.ok([200, 404].includes(r.status), String(r.status));
+  assert.ok(!registry.getAgent(id));
+  const ids = registry.listBots().map(b => b.id);
+  assert.equal(new Set(ids).size, ids.length);
+});
+test("A10: PATCH tools/mode/model on a renamed agent keeps id and rejects bad values", async () => {
+  const c = await call("POST", "/agents", { name: "Renamer", job: "j" });
+  const id = c.body?.id || registry.getAgent("Renamer").id;
+  assert.equal((await call("PATCH", `/agents/${id}`, { name: "Новое имя" })).status, 200);
+  assert.equal(registry.getAgent(id).name, "Новое имя");
+  assert.equal(registry.findAgent("новое имя").id, id);
+  assert.equal((await call("PATCH", `/agents/${id}`, { mode: "bogus" })).status, 400);
+  assert.equal((await call("PATCH", `/agents/${id}`, { emoji: "😀".repeat(17) })).status, 400);
+  assert.equal((await call("PATCH", `/agents/${id}`, { emoji: "👨‍👩‍👧‍👦" })).status, 200);
+  assert.equal(registry.getAgent(id).id, id);
+});

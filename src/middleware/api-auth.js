@@ -30,15 +30,32 @@ function same(a, b) {
   return x.length === y.length && crypto.timingSafeEqual(x, y);
 }
 
-// extra(token) lets session tokens from POST /api/auth/token count too
-export function apiAuth({ token, extra = () => false } = {}) {
+// extra(token) lets session tokens from POST /api/auth/token count too.
+// Round 61 (the council's own proposal in CI 50237955848, "simulate an attacker attempting to brute force
+// API tokens"): nothing limited wrong guesses. A client address with maxFails wrong tokens inside windowMs
+// now gets 429 with Retry-After until the window passes; a right token clears its count.
+export function apiAuth({ token, extra = () => false, maxFails = Number(process.env.API_AUTH_MAX_FAILS) || 20,
+                          windowMs = 60_000, now = () => Date.now() } = {}) {
+  const fails = new Map();   // ip -> { n, since }
   return (req, res, next) => {
     if (!token) return next();
     const path = req.path.replace(/\/+$/, "") || "/";
     if (OPEN.has(`${req.method} ${path}`)) return next();
+    const ip = String(req.ip || req.socket?.remoteAddress || "?");
+    const t = now();
+    let f = fails.get(ip);
+    if (f && t - f.since >= windowMs) { fails.delete(ip); f = null; }
+    if (f && f.n >= maxFails) {
+      res.set("Retry-After", String(Math.max(1, Math.ceil((f.since + windowMs - t) / 1000))));
+      return res.status(429).json({ error: "too many failed API token attempts; try again later" });
+    }
     const h = String(req.headers.authorization || "");
     const got = (/^Bearer\s+(.+)$/i.exec(h)?.[1] || String(req.query?.token || "")).trim();
-    if (got && (same(got, token) || extra(got))) return next();
+    if (got && (same(got, token) || extra(got))) { fails.delete(ip); return next(); }
+    if (got) {
+      if (fails.size > 10_000) for (const [k, v] of fails) if (t - v.since >= windowMs) fails.delete(k);
+      if (f) f.n++; else fails.set(ip, { n: 1, since: t });
+    }
     res.status(401).json({ error: "unauthorized: send Authorization: Bearer <API token>" });
   };
 }

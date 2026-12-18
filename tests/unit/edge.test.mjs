@@ -2677,3 +2677,37 @@ test("council: every turn's prompt names the real endpoints and rules out logins
   assert.equal(prompts.length, 2);
   for (const p of prompts) assert.ok(p.includes(D.GROUNDING));
 });
+
+// ================= round 61: CI 50237955848 =================
+test("api-auth: wrong-token guesses from one address are cut off with 429 and Retry-After; other addresses and open routes are untouched", async () => {
+  const A = await import("../../src/middleware/api-auth.js");
+  let clock = 1_000_000;
+  const mw = A.apiAuth({ token: "right-token-0123456789", maxFails: 3, windowMs: 60_000, now: () => clock });
+  const call = (auth, ip = "1.2.3.4", method = "POST", path = "/agents") => {
+    const out = { status: 200, headers: {} };
+    const res = { status(c) { out.status = c; return this; }, json(b) { out.body = b; return this; }, set(k, v) { out.headers[k] = v; return this; } };
+    let passed = false;
+    mw({ method, path, ip, headers: auth ? { authorization: `Bearer ${auth}` } : {}, query: {} }, res, () => { passed = true; });
+    return passed ? 200 : out.status === 429 ? [429, out.headers["Retry-After"]] : out.status;
+  };
+  assert.equal(call(null), 401);                 // no token at all does not count as a guess
+  for (let i = 0; i < 3; i++) assert.equal(call("guess-" + i), 401);
+  assert.deepEqual(call("guess-x"), [429, "60"]);
+  assert.deepEqual(call("right-token-0123456789"), [429, "60"]);   // locked even for a right token
+  assert.equal(call("right-token-0123456789", "5.6.7.8"), 200);    // other addresses unaffected
+  assert.equal(call(null, "1.2.3.4", "GET", "/status"), 200);      // open boot checks stay open
+  clock += 60_000;
+  assert.equal(call("right-token-0123456789"), 200);               // window over
+  assert.equal(call("guess-y"), 401);                              // count restarted after success
+});
+
+test("eureka board: grounding echoes and 'most critical edge case' rankings are not findings", async () => {
+  const D = await import("../../src/agents/dialogue.js");
+  for (const t of [
+    "The HTTP API endpoints under /api are the primary entry points for interacting with the system.",
+    "Name the service you will test with node.exec, ensuring it aligns with the HTTP API endpoints under /api and the /agents endpoint.",
+    "The most critical edge case to test next for robustness and edge handling could be related to the system's authentication and authorization mechanisms.",
+    "The primary HTTP API endpoints for testing are under /api, and the /agents endpoint is indeed a critical area for edge case testing.",
+  ]) assert.equal(D.isFinding(t), false, t);
+  assert.equal(D.isFinding("POST /api/agents with a wrong Bearer token returns 401 and the agent is not created."), true);
+});

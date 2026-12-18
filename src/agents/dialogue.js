@@ -166,6 +166,12 @@ NOT_A_FINDING.push(/\bwe\s+can\s+(thoroughly\s+|effectively\s+|fully\s+)?(test|v
 NOT_A_FINDING.push(/\b(team\.knowledge|knowledge\s+(tool|search|board)|search)\b.{0,30}?\b(did\s+not|didn't|could\s+not|couldn't)\s+(find|return|surface)\b/i);
 NOT_A_FINDING.push(/\bis\s+an?\s+(proactive|effective|sound|smart|good|solid|valuable)\s+(strategy|approach|practice|way)\b/i);
 
+// CI 50237955848 (after the GROUNDING prompt): echoes of it and rankings filed as eurekas —
+// "The HTTP API endpoints under /api are the primary entry points…", "Name the service you will test…",
+// "The most critical edge case to test next … could be related to…", "…is indeed a critical area for…"
+NOT_A_FINDING.push(/\bprimary\s+(entry\s+points?|http\s+api|endpoints?)\b|^\s*Name\s+the\s+(service|tool|endpoint)\b/i);
+NOT_A_FINDING.push(/\bmost\s+(critical|important|pressing)\s+(edge\s+case|area|test|thing)\b|\b(is|are)\s+(indeed\s+)?an?\s+(critical|key|important|crucial)\s+(area|focus|target)\b/i);
+
 // CI 50167157711: "A good starting point would be to create a simple test plan…" (advice, not a finding)
 NOT_A_FINDING.push(/\b(a\s+)?(good|great|solid|sensible|natural|logical|reasonable)\s+(starting\s+point|first\s+step|place\s+to\s+(start|begin))\s+(would|could|might|will|is)\b/i);
 

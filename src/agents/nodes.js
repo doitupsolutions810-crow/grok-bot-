@@ -283,7 +283,7 @@ export function nodeTools(getDocker, findAgentFn) {
       async run({ action, server, tool, arguments: args } = {}, ctx) {
         const g = guard(); if (g) return g;
         const { agent, key } = who(ctx);
-        if (action === "servers") return { servers: Object.keys(agent?.mcp || {}) };
+        if (action === "servers") return mcpServersResult(agent);
         if (typeof server !== "string" || !server) return { error: "server required" };
         try {
           const client = await mcpClient(getDocker(), key, agent, server);
@@ -296,4 +296,14 @@ export function nodeTools(getDocker, findAgentFn) {
       }
     }
   ];
+}
+
+// CI 50365381033: node.mcp servers came back empty and grok-main went to web.search to "find a suitable
+// MCP server" on the internet. An empty list should say what to test instead.
+export function mcpServersResult(agent) {
+  const servers = Object.keys(agent?.mcp || {});
+  if (servers.length) return { servers };
+  return { servers: [], hint: "No MCP servers are configured for you, which is a valid result to report. Do not search " +
+    "the web for outside MCP servers. To test this system's MCP reach, call mcp.remote (it lists the servers the owner " +
+    "allowed in MCP_REMOTE_SERVERS) or test Grok Bot's own endpoints; an owner adds servers to your node through your agent's mcp config." };
 }

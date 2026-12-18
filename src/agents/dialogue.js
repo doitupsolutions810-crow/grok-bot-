@@ -480,6 +480,9 @@ export const GROUNDING =
 export function offTopic(text) {
   return /\b(Microsoft\s+Edge|Edge\s+(browser|download|installer|installation))\b/i.test(String(text ?? ""));
 }
+// Same run, session highlights: "My next step will be to review the search results and propose a test…",
+// "After reviewing the available tools, I'll propose new or changed files…", "let's build on this by proposing…".
+NOT_A_FINDING.push(/\b(my next step (will be|is) to|after reviewing\b.{0,120}?\bI('ll| will)|let's build on (this|that)|I('ll| will)( then)? (review|look (at|into|over)|go through|check) (the|these|those|our|my)\b)/i);
 NOT_A_FINDING.push(/\b(Microsoft\s+Edge|Edge\s+(browser|download|installer|installation))\b/i);
 
 // Same run: grok-scout's whole turn was "edge-critic: Great approach! grok-main: I agree with the plan."
@@ -525,10 +528,11 @@ export async function council({ topic, agents, rounds = 1, runAgent, tools, getA
       }
       if (typeof text !== "string") text = JSON.stringify(text);
       text = dropSelfAddress(ownTurn(text, roster), a);
-      if (emptyAgreement(text) || offTopic(text)) {
+      if (!String(text ?? "").trim() || emptyAgreement(text) || offTopic(text)) {
         const why = offTopic(text)
           ? "Your reply was about another product (such as the Microsoft Edge browser) instead of Grok Bot."
-          : "Your reply only agreed with your teammates and added nothing.";
+          : String(text ?? "").trim() ? "Your reply only agreed with your teammates and added nothing."
+          : "You did not write a reply.";
         try {
           const again = await runAgent(a, `${prompt}\n\n${why} Reply again: name one concrete test of this system ` +
             "(an endpoint or tool and the input you will send), or a result you got from a tool this turn.", tools,

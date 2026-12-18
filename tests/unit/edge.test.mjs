@@ -2765,3 +2765,37 @@ test("council: empty agreement turns and Microsoft Edge drift are re-asked once 
   for (const n of notes) assert.match(n, /mode "Deep"/);
   assert.deepEqual(seen, { "grok-main": 2, "edge-critic": 2 });
 });
+
+// ================= round 64: CI 50365381033 =================
+test("node.mcp: an empty server list says not to web-search for outside MCP servers", async () => {
+  const N = await import("../../src/agents/nodes.js");
+  const none = N.mcpServersResult({ id: "grok-main" });
+  assert.deepEqual(none.servers, []);
+  assert.match(none.hint, /Do not search the web for outside MCP servers/);
+  assert.match(none.hint, /mcp\.remote/);
+  assert.deepEqual(N.mcpServersResult({ mcp: { fs: { command: "x" } } }), { servers: ["fs"] });
+});
+
+test("council: an empty turn is re-asked once instead of posting (no reply); review-and-propose lines are not highlights", async () => {
+  const D = await import("../../src/agents/dialogue.js");
+  let calls = 0;
+  const runAgent = async (a, prompt) => {
+    if (a.id !== "grok-main") return "POST /api/chat with mode \"Deep\" returned 400, as expected.";
+    calls++;
+    if (calls === 1) return "   ";
+    assert.match(prompt, /You did not write a reply\./);
+    return "node.service list on my node returned no services.";
+  };
+  const out = await D.council({ topic: "Next edge case?", agents: ["grok-main", "edge-critic"], rounds: 1, runAgent, tools: [], getAgent: id => ({ id, name: id }), runId: "r64" });
+  const notes = out.dialogue.filter(m => m.kind === "note").map(m => m.text);
+  assert.ok(!notes.includes("(no reply)"));
+  assert.ok(notes.some(n => /no services/.test(n)));
+  assert.equal(calls, 2);
+  for (const line of [
+    "My next step will be to review the search results and propose a test based on the information available in our system.",
+    "After reviewing the available tools, I'll propose new or changed files to enhance the network-connected capabilities based on the insights gained.",
+    "Grok Main, let's build on this by proposing an MCP server setup as a test case.",
+    "I will then review the search results and propose a test based on the information available in our system.",
+  ]) assert.equal(D.isFinding(line), false, line);
+  assert.equal(D.isFinding("POST /api/chat with a 40,000 character message returned 413, so the size cap holds."), true);
+});

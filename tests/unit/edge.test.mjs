@@ -2742,3 +2742,26 @@ test("eureka board: 'I will propose a plan' and 'the team has established a clea
     "The team has established a clear mission to continue robust testing and fixing the system, while ensuring users can create agents and write custom instructions.",
   ]) assert.equal(D.isFinding(t), false, t);
 });
+
+// ================= round 63: CI 50355690339 =================
+test("council: empty agreement turns and Microsoft Edge drift are re-asked once for a concrete test", async () => {
+  const D = await import("../../src/agents/dialogue.js");
+  assert.equal(D.emptyAgreement("edge-critic: Great approach! grok-main: I agree with the plan."), true);
+  assert.equal(D.emptyAgreement("I agree. POST /api/chat with mode \"Deep\" should return 400."), false);
+  assert.equal(D.offTopic("Let's start with testing the installation process using the Microsoft Edge download and installation page."), true);
+  assert.equal(D.offTopic("Send /api/chat a 40,000 character message and expect 413."), false);
+  assert.equal(D.isFinding("The Edge browser has built-in features and capabilities that we can test."), false);
+  assert.match(D.GROUNDING, /never the Microsoft Edge browser/);
+  const seen = {};
+  const runAgent = async (a, prompt) => {
+    seen[a.id] = (seen[a.id] || 0) + 1;
+    if (seen[a.id] === 1) return a.id === "grok-main" ? "Great approach! I agree with the plan." : "We should test the Microsoft Edge download page.";
+    assert.match(prompt, /Reply again: name one concrete test/);
+    return `I will POST /api/chat with mode "Deep" and expect 400 (${a.id}).`;
+  };
+  const out = await D.council({ topic: "Which edge case next?", agents: ["grok-main", "edge-critic"], rounds: 1, runAgent, tools: [], getAgent: id => ({ id, name: id }), runId: "r63" });
+  const notes = out.dialogue.filter(m => m.kind === "note").map(m => m.text);
+  assert.equal(notes.length, 2);
+  for (const n of notes) assert.match(n, /mode "Deep"/);
+  assert.deepEqual(seen, { "grok-main": 2, "edge-critic": 2 });
+});

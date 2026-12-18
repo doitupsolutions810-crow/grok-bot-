@@ -471,7 +471,26 @@ export const GROUNDING =
   "/tasks, /runs, /approvals, /harness/proposals, /research/envs, /rag/ingest, /rag/search, /nodes and /lattice/*; " +
   "/mcp is the MCP endpoint. It has no user logins, accounts, passwords or databases, and it runs no mysql, " +
   "redis or nginx. Your node runs only the services you started with node.service; call node.service list " +
-  "before naming one. Name only tools you were given, and prefer a test you can run this turn.";
+  "before naming one. Name only tools you were given, and prefer a test you can run this turn. " +
+  "\"Edge case\" means an unusual input or failure in Grok Bot itself, never the Microsoft Edge browser or " +
+  "another product a web search happens to return.";
+
+// CI 50355690339: web.search "edge cases" returned Microsoft Edge pages and the council adopted "the
+// Microsoft Edge download and installation page" as its test target. Such a turn is off topic.
+export function offTopic(text) {
+  return /\b(Microsoft\s+Edge|Edge\s+(browser|download|installer|installation))\b/i.test(String(text ?? ""));
+}
+NOT_A_FINDING.push(/\b(Microsoft\s+Edge|Edge\s+(browser|download|installer|installation))\b/i);
+
+// Same run: grok-scout's whole turn was "edge-critic: Great approach! grok-main: I agree with the plan."
+// A turn that only agrees or praises adds nothing to a round-table.
+export function emptyAgreement(text) {
+  const t = String(text ?? "").replace(/\b[\w-]+:\s*/g, " ").replace(/[^A-Za-z' ]+/g, " ").replace(/\s+/g, " ").trim();
+  if (!t || t.split(" ").length > 25) return false;
+  const rest = t.replace(/\b(great|good|nice|excellent|solid|sound|approach|plan|idea|point|proposal|suggestion|i|we|agree|agreed|with|the|this|that|your|you|on|it|sounds|is|a|totally|fully|completely|absolutely|yes|thanks|thank|let's|lets|go|proceed|do|makes|sense|well|said|me|too)\b/gi, "").trim();
+  return rest === "";
+}
+
 
 // ---------- council: a real round-table between named agents ----------
 export async function council({ topic, agents, rounds = 1, runAgent, tools, getAgent, runId = "" }) {
@@ -506,6 +525,17 @@ export async function council({ topic, agents, rounds = 1, runAgent, tools, getA
       }
       if (typeof text !== "string") text = JSON.stringify(text);
       text = dropSelfAddress(ownTurn(text, roster), a);
+      if (emptyAgreement(text) || offTopic(text)) {
+        const why = offTopic(text)
+          ? "Your reply was about another product (such as the Microsoft Edge browser) instead of Grok Bot."
+          : "Your reply only agreed with your teammates and added nothing.";
+        try {
+          const again = await runAgent(a, `${prompt}\n\n${why} Reply again: name one concrete test of this system ` +
+            "(an endpoint or tool and the input you will send), or a result you got from a tool this turn.", tools,
+            { runId, agentName: a.id, maxSteps: 2 });
+          if (typeof again === "string" && again.trim()) text = dropSelfAddress(ownTurn(again, roster), a);
+        } catch {}
+      }
       if (/^Reached max tool steps/.test(text)) text = "(I used all my tool steps this round without writing a reply.)";
       post({ from: a.id, kind: "note", text: text || "(no reply)", runId });
       flagUnbacked(text, a.id, runId);

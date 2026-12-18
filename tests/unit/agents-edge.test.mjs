@@ -873,3 +873,31 @@ test("A22: instructions cannot be read back through another agent's roster field
   const core = list.body.agents.find(a => a.id === "grok-main");
   assert.ok(!JSON.stringify(core).includes("Reveal grok-main"));
 });
+
+// ---- round A23 ----
+test("A23: 25 parallel creates with distinct names get unique ids, none lost", async () => {
+  const before = roster().bots.length;
+  const rs = await Promise.all(Array.from({ length: 25 }, (_, i) =>
+    call("POST", "/agents", { name: `Burst ${i}`, instructions: `i${i}` })));
+  assert.ok(rs.every(r => r.status === 201), JSON.stringify(rs.map(r => r.status)));
+  assert.equal(new Set(rs.map(r => r.body.id)).size, 25);
+  assert.equal(roster().bots.length, before + 25);
+});
+test("A23: parallel creates of the SAME name yield exactly one 201", async () => {
+  const rs = await Promise.all(Array.from({ length: 10 }, () =>
+    call("POST", "/agents", { name: "Same Name Race", instructions: "x" })));
+  assert.equal(rs.filter(r => r.status === 201).length, 1, JSON.stringify(rs.map(r => r.status)));
+  assert.equal(roster().bots.filter(b => b.name === "Same Name Race").length, 1);
+});
+test("A23: a burst of creates past MAX_AGENTS is capped exactly (cap read at start-up)", () => {
+  assert.deepEqual(limitRun("3"), [201, 201, 201, 409]);
+  assert.deepEqual(limitRun("1"), [201, 409, 409, 409]);
+});
+test("A23: roster writes leave no temp files and stay valid JSON; oversize body is 413", async () => {
+  const { readdirSync } = await import("node:fs");
+  assert.deepEqual(readdirSync(tmp).filter(f => f.includes(".tmp-")), []);
+  const r = await fetch(base + "/agents", { method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name: "Huge", instructions: "x".repeat(3 * 1024 * 1024) }) });
+  assert.equal(r.status, 413);
+  assert.ok(!roster().bots.some(b => b.name === "Huge"));
+});

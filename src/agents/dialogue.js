@@ -161,6 +161,11 @@ NOT_A_FINDING.push(/\b(will|would)\s+be\s+(a|the|our)\s+(key|next|logical|natura
 NOT_A_FINDING.push(/\b(are|is)\s+(both\s+)?possible\s+and\s+successful\b|\balready\s+includes\s+the\s+capabilit(y|ies)\b|\bMCP\s+agent\s+commands?\b/i);
 NOT_A_FINDING.push(/\bwe\s+can\s+(thoroughly\s+|effectively\s+|fully\s+)?(test|validate|verify|ensure)\b/i);
 
+// CI 50215078481: "The team.knowledge tool did not find any relevant entries, suggesting…",
+// "Establishing a routine of reviewing and proposing improvements is a proactive strategy to ensure…"
+NOT_A_FINDING.push(/\b(team\.knowledge|knowledge\s+(tool|search|board)|search)\b.{0,30}?\b(did\s+not|didn't|could\s+not|couldn't)\s+(find|return|surface)\b/i);
+NOT_A_FINDING.push(/\bis\s+an?\s+(proactive|effective|sound|smart|good|solid|valuable)\s+(strategy|approach|practice|way)\b/i);
+
 // CI 50167157711: "A good starting point would be to create a simple test plan…" (advice, not a finding)
 NOT_A_FINDING.push(/\b(a\s+)?(good|great|solid|sensible|natural|logical|reasonable)\s+(starting\s+point|first\s+step|place\s+to\s+(start|begin))\s+(would|could|might|will|is)\b/i);
 

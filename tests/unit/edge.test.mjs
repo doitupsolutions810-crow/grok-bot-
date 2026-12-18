@@ -2657,3 +2657,11 @@ test("eureka board: a finding that names a tool the system does not have is refu
   ]) assert.equal(D.isFinding(t), false, t);
   assert.equal(D.isFinding("node.exec `ls /app/tests` on grok-node-api lists test_edgecases_v018.py and test_edgecases_v019.py."), true);
 });
+
+// ================= round 59: CI 50215078481 =================
+test("eureka board: an empty team.knowledge search and 'is a proactive strategy' are not findings", async () => {
+  const D = await import("../../src/agents/dialogue.js");
+  assert.equal(D.isFinding("The team.knowledge tool did not find any relevant entries, suggesting there may not be previous discussions or discoveries about edge cases in the system."), false);
+  assert.equal(D.isFinding("Establishing a routine of reviewing and proposing improvements is a proactive strategy to ensure the system remains robust and adaptable."), false);
+  assert.equal(D.isFinding("Writing to /home/user/logs/app.log on grok-node-api fails with EACCES; /tmp/app.log succeeds."), true);
+});

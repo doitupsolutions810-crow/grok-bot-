@@ -138,6 +138,7 @@ export function makeRouter({ tools, docker }) {
   r.post("/chat", async (req, res) => {
     const { agentId = "grok-main", message, session = "default", mode = "chat", rounds, firstAnswer } = req.body || {};
     if (typeof message !== "string" || !message.trim()) return res.status(400).json({ error: "message required" });
+    if (agentId !== "team" && !getAgent(agentId)) return res.status(404).json({ error: `unknown agent "${String(agentId).slice(0, 64)}"` });
     const agent = agentId === "team" ? dispatch(message) : find(agentId);
     const ctx = buildContext(session, message);
 
@@ -168,6 +169,7 @@ export function makeRouter({ tools, docker }) {
   r.post("/chat/stream", async (req, res) => {
     const { agentId = "grok-main", message, session = "default", mode = "chat", rounds, firstAnswer } = req.body || {};
     if (typeof message !== "string" || !message.trim()) return res.status(400).json({ error: "message required" });
+    if (agentId !== "team" && !getAgent(agentId)) return res.status(404).json({ error: `unknown agent "${String(agentId).slice(0, 64)}"` });
     const agent = agentId === "team" ? dispatch(message) : find(agentId);
     const ctx = buildContext(session, message);
     sseStart(res);

@@ -226,3 +226,30 @@ test("A3: PATCH emoji to empty restores the default; tools/mode/model persist on
   const bad = await call("PATCH", `/agents/${id}`, { emoji: "x".repeat(17) });
   assert.equal(bad.status, 400);
 });
+
+// ---- round A4 ----
+test("A4: chatting with a deleted or unknown agent is a 404, not a silent answer as grok-main", async () => {
+  const c = await call("POST", "/agents", { name: "Short Lived", job: "j" });
+  assert.equal(c.status, 201);
+  const ok = await call("POST", "/chat", { agentId: c.body.id, message: "hi" });
+  assert.equal(ok.status, 200); assert.equal(ok.body.agentId, c.body.id);
+  assert.equal((await call("DELETE", `/agents/${c.body.id}`)).status, 200);
+  for (const path of ["/chat"]) {
+    const gone = await call("POST", path, { agentId: c.body.id, message: "hi" });
+    assert.equal(gone.status, 404, JSON.stringify(gone.body));
+  }
+  const s = await fetch(base + "/chat/stream", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ agentId: c.body.id, message: "hi" }) });
+  assert.equal(s.status, 404);
+  assert.equal((await call("POST", "/chat", { message: "hi" })).status, 200);   // default still grok-main
+});
+
+test("A4: name and emoji limits count characters, not UTF-16 units", async () => {
+  const name = "🦉".repeat(40) + " Owl";          // 44 characters, 84 UTF-16 units
+  const r = await call("POST", "/agents", { name, job: "j" });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  const flags = await call("POST", "/agents", { name: "Flag Fan", job: "j", emoji: "🇺🇸🇯🇵🇫🇷🇩🇪" });   // 8 characters, 16 UTF-16 units... fits
+  assert.equal(flags.status, 201, JSON.stringify(flags.body));
+  const six = await call("POST", "/agents", { name: "Flag Fan Two", job: "j", emoji: "🇺🇸🇯🇵🇫🇷🇩🇪🇮🇹🇪🇸" });   // 12 characters, 24 units
+  assert.equal(six.status, 201, JSON.stringify(six.body));
+  assert.equal((await call("POST", "/agents", { name: "Flag Fan Three", job: "j", emoji: "🇺".repeat(17) })).status, 400);
+});

@@ -50,6 +50,7 @@ export function idFor(name, taken) {
   for (let n = 2; n < 10000; n++) { const id = `${base.slice(0, 44)}-${n}`; if (!taken.has(id)) return id; }
   return `${base.slice(0, 40)}-${Date.now().toString(36)}`;
 }
+const len = s => [...String(s)].length;   // characters, not UTF-16 units (emoji count once)
 const lc = s => String(s ?? "").toLowerCase();
 
 // Strip control characters (keeps \n and \t) so names and prompts can't smuggle
@@ -72,7 +73,7 @@ export function validate(a, { partial = false } = {}) {
   const errs = [];
   const has = k => !partial || a[k] !== undefined;
   if (has("name")) {
-    if (typeof a.name !== "string" || !a.name || a.name.length > LIMITS.name) errs.push(`name required (1–${LIMITS.name} chars)`);
+    if (typeof a.name !== "string" || !a.name || len(a.name) > LIMITS.name) errs.push(`name required (1–${LIMITS.name} chars)`);
     else if (!/[\p{L}\p{N}]/u.test(a.name)) errs.push("name must contain at least one letter or digit");
   }
   if (a.job !== undefined && (typeof a.job !== "string" || a.job.length > LIMITS.job)) errs.push(`job must be a string (≤${LIMITS.job} chars)`);
@@ -83,7 +84,7 @@ export function validate(a, { partial = false } = {}) {
   if (a.tools !== undefined && (!Array.isArray(a.tools) || a.tools.some(t => !ALL_TOOLS.includes(t)))) errs.push(`tools must be from: ${ALL_TOOLS.join(", ")}`);
   if (a.mode !== undefined && !MODES.includes(a.mode)) errs.push(`mode must be one of: ${MODES.join("|")}`);
   if (a.trigger !== undefined && a.trigger !== "" && (typeof a.trigger !== "string" || !/^@[\w-]{1,15}$/.test(a.trigger))) errs.push("trigger must look like @handle");
-  if (a.emoji !== undefined && (typeof a.emoji !== "string" || a.emoji.length > LIMITS.emoji)) errs.push(`emoji must be a short string (≤${LIMITS.emoji} chars)`);
+  if (a.emoji !== undefined && (typeof a.emoji !== "string" || len(a.emoji) > LIMITS.emoji)) errs.push(`emoji must be a short string (≤${LIMITS.emoji} chars)`);
   if (a.review !== undefined && typeof a.review !== "boolean") errs.push("review must be true or false");
   errs.push(...validateNodeConfig(a));   // the agent's own node: resources, env, network, MCP servers
   return errs;

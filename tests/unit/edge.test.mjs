@@ -2709,3 +2709,16 @@ test("isFinding: empty-board statements and mission echoes are not discoveries",
     "Every agent and spawned agent has its own node, allowing for autonomous testing and development."]) assert.equal(D.isFinding(s), false, s);
   assert.equal(D.isFinding("The mcp.filesystem.write_file call failed because path was undefined and content was an array."), true);
 });
+
+// ================= round 60: CI 50238185906 — "create agents successfully" with only mind.think; generic advice as eurekas; web search for "edge" =================
+test("unbackedSuccess catches '<verb> <object> successfully' when the agent only thought", async () => {
+  const D = await import("../../src/agents/dialogue.js");
+  const talk = [{ agent: "net-scout", kind: "tool_result", text: "mind.think: ok", data: { tool: "mind.think", ok: true } }];
+  assert.equal(D.unbackedSuccess("Users can create agents successfully, and I can proceed to test writing custom instructions.", "net-scout", talk), true);
+  for (const s of ["The proposed script can be further refined to include error handling and logging to make it more robust.",
+    "The updated script includes error handling and logging, which are crucial for robustness and usability in production environments."]) assert.equal(D.isFinding(s), false, s);
+});
+test("web.search tells agents the web doesn't know this system", async () => {
+  const src = (await import("node:fs")).readFileSync(new URL("../../src/tools/research.js", import.meta.url), "utf8");
+  assert.match(src, /The web knows nothing about THIS system[^"]*harness\.read/);
+});

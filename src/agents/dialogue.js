@@ -240,6 +240,9 @@ NOT_A_FINDING.push(
   /\b(we\s+(do\s*n[o']t|don't)\s+have|there\s+are\s+no|(it|the\s+\w+)\s+(has|contains)\s+no)\s+(any\s+)?(existing\s+|recorded\s+)?(entries|records|findings|notes)\b/i,
   // the standing mission read back as a discovery: "Every agent and spawned agent has its own node, allowing for…"
   /\bevery\s+agent(\s+and\s+spawned\s+agent)?\s+has\s+its\s+own\s+node\b/i,
+  // CI 50238185906: generic advice put on the board as eurekas
+  /\b(can|could|should)\s+be\s+(further\s+)?(refined|improved|enhanced|extended)\s+to\s+include\b/i,
+  /\bwhich\s+(are|is)\s+crucial\s+for\s+(robustness|reliability|usability|production)\b/i,
   // "I have discovered that simulating… with curl… can be a powerful way to test…": a method guessed, nothing run
   /\b(discovered|found|learned|realized|noticed)\s+that\b[^.]{0,200}\b(can|could|may|might|would)\s+be\s+(a|an)\s+([a-z-]+\s+){0,2}(way|approach|method|tool|technique|starting point)\b/i,
   // "I need to test…", "I will use the network simulation tool available on my node…", "I will first check…"
@@ -258,7 +261,7 @@ NOT_A_FINDING.push(
 // agenda for our meeting…" when the only calls were team.knowledge and team.say: no plan, file or card
 // existed. Drafting, sharing, sending, testing and verifying are claims of work too, active or passive.
 const DONE_VERBS = "created|added|installed|ran|run|executed|deployed|written|wrote|updated|built|fixed|patched|started|launched|drafted|shared|sent|prepared|completed|finished|tested|verified|confirmed|scheduled|uploaded|saved|implemented|initiated|proposed|stored|recorded|discovered|create|write|run|use|configure|customi[sz]e|add|build";
-const DONE = new RegExp(`\\b(successfully|i\\s+have|i've|we\\s+have|we've|(has|have)\\s+(now\\s+)?been)\\s+(${DONE_VERBS})\\b|\\b(${DONE_VERBS})\\s+successfully\\b`, "i");
+const DONE = new RegExp(`\\b(successfully|i\\s+have|i've|we\\s+have|we've|(has|have)\\s+(now\\s+)?been)\\s+(${DONE_VERBS})\\b|\\b(${DONE_VERBS})\\s+(\\w+\\s+){0,3}successfully\\b`, "i");
 export function unbackedSuccess(text, agent, recentEvents = null) {
   if (!DONE.test(String(text ?? ""))) return false;
   let evs = recentEvents;

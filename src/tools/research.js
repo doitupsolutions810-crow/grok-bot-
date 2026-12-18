@@ -86,7 +86,7 @@ const clampInt = (v, lo, hi, d) => { const n = Math.floor(Number(v)); return Num
 
 export const webSearchTool = {
   name: "web.search",
-  description: "Search the web like a search bar. Returns titles, URLs and snippets; follow up with web.scrape on the best results.",
+  description: "Search the public web like a search bar. Returns titles, URLs and snippets; follow up with web.scrape on the best results. The web knows nothing about THIS system: to find its own edge cases, read its source with harness.list and harness.read, or run it on your node (a search for \"edge cases\" returns pages about Microsoft Edge).",
   parameters: { type: "object", properties: { query: { type: "string" }, limit: { type: "number" } }, required: ["query"] },
   async run({ query, limit = 8 } = {}) {
     const q = typeof query === "string" ? query.trim().slice(0, 400) : "";

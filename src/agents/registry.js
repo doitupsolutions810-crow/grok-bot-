@@ -80,9 +80,10 @@ export const DEFAULT_TOOLS = ["terminal", "browser", "web.search", "web.fetch", 
 export const _defaultTools = DEFAULT_TOOLS;
 export function toAgent(b) {
   if (!b) return b;
-  const name = b.name || b.id;
+  const name = String(b.name || b.id).replace(/\s+/g, " ").trim();
+  const job = String(b.job || "help the team").replace(/\s+/g, " ").trim();
   const base = b.systemPrompt ||
-    `You are ${name}, an always-on AI teammate. Your job: ${b.job || "help the team"}. ` +
+    `You are ${name}, an always-on AI teammate. Your job: ${job}. ` +
     "Work end-to-end with your tools (shared computer: files, browser sessions, logins). " +
     "Return only finished work; ask for approval only when a decision is needed.";
   const custom = typeof b.instructions === "string" && b.instructions.trim()

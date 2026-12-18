@@ -62,6 +62,8 @@ function normalize(body) {
   for (const k of ["name", "job", "instructions", "emoji", "trigger", "model"]) {
     if (typeof out[k] === "string") out[k] = clean(out[k]).trim();
   }
+  // single-line fields: a newline in a name/job would break out of the role line in the system prompt
+  for (const k of ["name", "job", "emoji", "trigger", "model"]) if (typeof out[k] === "string") out[k] = out[k].replace(/\s+/g, " ");
   if (Array.isArray(out.tools)) out.tools = [...new Set(out.tools)];
   return out;
 }
@@ -156,6 +158,7 @@ export function agentsCrud(r) {
       return res.status(409).json({ errors: [`trigger ${body.trigger} is already used by another agent`] });
     const job = body.job !== undefined ? body.job : bot.job, ins = body.instructions !== undefined ? body.instructions : bot.instructions;
     if (!job && !ins) return res.status(400).json({ errors: ["an agent needs a job or custom instructions; don't clear both"] });
+    if (body.emoji === "") body.emoji = "🤖";
     for (const k of FIELDS) if (body[k] !== undefined) bot[k] = k === "review" ? !!body[k] : body[k];
     bot.updatedAt = new Date().toISOString();
     registry.writeConfig(db);   // id stays stable across renames, so chats and tasks keep working

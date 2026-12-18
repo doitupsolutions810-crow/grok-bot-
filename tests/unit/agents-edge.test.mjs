@@ -410,3 +410,25 @@ test("A7: zero-width and bidi-override characters are stripped from names, so lo
   assert.equal(c.body.agent.job, "job");
   assert.equal(c.body.agent.instructions, "be nice");
 });
+
+// ---- round A8 ----
+import { spawnSync } from "node:child_process";
+function limitRun(envVal) {
+  const dir = mkdtempSync(join(tmpdir(), "grokbot-lim-"));
+  const f = join(dir, "agents.json");
+  const cfg = JSON.parse(readFileSync(new URL("../../config/agents.json", import.meta.url), "utf8"));
+  cfg.bots = [];
+  writeFileSync(f, JSON.stringify(cfg));
+  const code = `const m=await import(${JSON.stringify(new URL("../../src/middleware/agents-crud.js", import.meta.url).href)});` +
+    `const out=[];for(let i=0;i<4;i++){const r=m.createAgent({name:"Lim "+i,job:"j"});out.push(r.status);}console.log(JSON.stringify(out));`;
+  const env = { ...process.env, DATA_DIR: dir, AGENTS_FILE: f };
+  if (envVal === undefined) delete env.MAX_AGENTS; else env.MAX_AGENTS = envVal;
+  const r = spawnSync(process.execPath, ["--input-type=module", "-e", code], { env, encoding: "utf8" });
+  return JSON.parse(r.stdout.trim().split("\n").pop());
+}
+test("A8: MAX_AGENTS env parsing: number caps creates, 0 blocks, junk/empty/unset fall back to default", () => {
+  assert.deepEqual(limitRun("2"), [201, 201, 409, 409]);
+  assert.deepEqual(limitRun("0"), [409, 409, 409, 409]);
+  assert.deepEqual(limitRun("2.9"), [201, 201, 409, 409]);
+  for (const v of ["abc", "", undefined, "Infinity"]) assert.deepEqual(limitRun(v), [201, 201, 201, 201], String(v));
+});

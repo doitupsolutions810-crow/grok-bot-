@@ -674,3 +674,28 @@ test("A17: a roster whose bots field is not an array does not crash create", asy
     assert.ok(Array.isArray(roster().bots));
   } finally { writeFileSync(process.env.AGENTS_FILE, saved); }
 });
+
+// ---- round A18 ----
+test("A18: resources must be real numbers, not strings/booleans that Number() coerces", async () => {
+  for (const resources of [{ cpus: true }, { cpus: "0x10" }, { cpus: " 2 " }, { cpus: [2] }, { memoryMb: "512" }, { pids: "64" }]) {
+    const r = await call("POST", "/agents", { name: "Res A18", job: "x", resources });
+    assert.equal(r.status, 400, JSON.stringify(resources) + " " + JSON.stringify(r.body));
+  }
+  const ok = await call("POST", "/agents", { name: "Res OK A18", job: "x", resources: { cpus: 1.5, memoryMb: 512, pids: 64 } });
+  assert.equal(ok.status, 201, JSON.stringify(ok.body));
+});
+
+test("A18: env cannot override loader/path variables of the agent's node", async () => {
+  for (const k of ["LD_PRELOAD", "LD_LIBRARY_PATH", "PATH", "NODE_OPTIONS"]) {
+    const r = await call("POST", "/agents", { name: "Env A18", job: "x", env: { [k]: "/tmp/x" } });
+    assert.equal(r.status, 400, k + " " + JSON.stringify(r.body));
+  }
+  const ok = await call("POST", "/agents", { name: "Env OK A18", job: "x", env: { MY_KEY: "v" } });
+  assert.equal(ok.status, 201, JSON.stringify(ok.body));
+});
+
+test("A18: an mcp server id of __proto__ is refused and never pollutes the prototype", async () => {
+  const r = await call("POST", "/agents", { name: "Mcp Proto A18", job: "x", mcp: JSON.parse('{"__proto__":{"command":"x"}}') });
+  assert.equal(r.status, 400, JSON.stringify(r.body));
+  assert.equal({}.command, undefined);
+});

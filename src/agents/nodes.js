@@ -32,7 +32,7 @@ export function validateNodeConfig(a = {}) {
   if (r !== undefined) {
     if (!r || typeof r !== "object" || Array.isArray(r)) errs.push("resources must be an object {cpus, memoryMb, pids}");
     else {
-      if (r.cpus !== undefined && !(Number(r.cpus) >= 0.1 && Number(r.cpus) <= 16)) errs.push("resources.cpus must be 0.1..16");
+      if (r.cpus !== undefined && !(typeof r.cpus === "number" && r.cpus >= 0.1 && r.cpus <= 16)) errs.push("resources.cpus must be 0.1..16");
       if (r.memoryMb !== undefined && !(Number.isInteger(r.memoryMb) && r.memoryMb >= 64 && r.memoryMb <= 65536)) errs.push("resources.memoryMb must be an integer 64..65536");
       if (r.pids !== undefined && !(Number.isInteger(r.pids) && r.pids >= 16 && r.pids <= 8192)) errs.push("resources.pids must be an integer 16..8192");
     }
@@ -44,6 +44,7 @@ export function validateNodeConfig(a = {}) {
       if (keys.length > 50) errs.push("env: at most 50 variables");
       for (const k of keys) {
         if (!/^[A-Z_][A-Z0-9_]{0,63}$/.test(k)) errs.push(`env: bad variable name ${JSON.stringify(k)}`);
+        else if (/^(LD_[A-Z_]+|PATH|NODE_OPTIONS|DYLD_[A-Z_]+|BASH_ENV|ENV|IFS)$/.test(k)) errs.push(`env: ${k} is reserved`);
         else if (typeof a.env[k] !== "string" || a.env[k].length > 2000 || a.env[k].includes("\0")) errs.push(`env.${k} must be a string ≤2000 chars`);
       }
     }
@@ -56,7 +57,7 @@ export function validateNodeConfig(a = {}) {
       if (ids.length > 5) errs.push("mcp: at most 5 servers per agent");
       for (const id of ids) {
         const c = a.mcp[id];
-        if (!/^[a-z0-9_-]{1,32}$/.test(id)) errs.push(`mcp: bad server id ${JSON.stringify(id)}`);
+        if (!/^[a-z0-9_-]{1,32}$/.test(id) || id === "__proto__") errs.push(`mcp: bad server id ${JSON.stringify(id)}`);
         else if (!c || typeof c.command !== "string" || !c.command.trim() || (c.args !== undefined && (!Array.isArray(c.args) || c.args.some(x => typeof x !== "string"))))
           errs.push(`mcp.${id} needs {command: string, args?: string[]}`);
       }

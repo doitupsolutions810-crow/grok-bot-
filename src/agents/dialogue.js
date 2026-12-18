@@ -151,6 +151,11 @@ NOT_A_FINDING.push(/\bI\s+(can\s+)?(immediately\s+|clearly\s+)?(see|noticed?|obs
 // "The playbook `test-coverage-sweep` is not found on the node." (it was never loaded with skill.load)
 NOT_A_FINDING.push(/\b(playbook|skill)\b.{0,60}?\b(is\s+designed\s+to|is\s+(crucial|essential|key|vital)\s+for|(is|was)\s+not\s+found\s+on\s+the\s+node)\b/i);
 
+// CI 50193646977: "The team knowledge board does not contain any entries related to edge cases…",
+// "Automating the setup of Docker containers … will be a key next step."
+NOT_A_FINDING.push(/\b(knowledge\s+)?board\b.{0,40}?\b(does\s+not|doesn't)\s+(contain|have|hold|show|list)\b/i);
+NOT_A_FINDING.push(/\b(will|would)\s+be\s+(a|the|our)\s+(key|next|logical|natural|important|critical|good)\s+(next\s+)?step\b/i);
+
 // CI 50167157711: "A good starting point would be to create a simple test plan…" (advice, not a finding)
 NOT_A_FINDING.push(/\b(a\s+)?(good|great|solid|sensible|natural|logical|reasonable)\s+(starting\s+point|first\s+step|place\s+to\s+(start|begin))\s+(would|could|might|will|is)\b/i);
 

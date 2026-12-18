@@ -2634,3 +2634,11 @@ test("node.exec: a failed command that names a playbook is told to use skill.loa
   assert.equal(N.playbookHint("cat test-coverage-sweep.md", { ok: true, exitCode: 0, stdout: "# steps" }, names), "", "a working command gets no hint");
   assert.equal(N.playbookHint("ls /nope", { ok: false, exitCode: 2, stderr: "No such file" }, names), "", "unrelated failures get no hint");
 });
+
+// ================= round 57: CI 50193646977 =================
+test("eureka board: 'board does not contain any entries' and 'will be a key next step' are not findings", async () => {
+  const D = await import("../../src/agents/dialogue.js");
+  assert.equal(D.isFinding("The team knowledge board does not contain any entries related to edge cases tested or fixed."), false);
+  assert.equal(D.isFinding("Automating the setup of Docker containers for each node and running tests across these nodes will be a key next step."), false);
+  assert.equal(D.isFinding("node.exec with timeoutSec 0 on grok-node-api runs with the 30 s default instead of failing (exitCode 0)."), true);
+});

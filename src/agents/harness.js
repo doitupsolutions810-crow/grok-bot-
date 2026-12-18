@@ -198,7 +198,12 @@ export function harnessTools() {
       description: "Read one file of your own harness source.",
       parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
       async run({ path: p } = {}) {
-        try { const rel = safeRel(p); const t = fs.readFileSync(path.join(ROOT(), rel), "utf8"); return { path: rel, bytes: t.length, content: t.slice(0, 60_000) }; }
+        try {
+          const rel = safeRel(p), abs = path.join(ROOT(), rel);
+          // CI 50355655292: grok-main read "src/", got EISDIR and spent a turn on it. A directory answers with its entries.
+          if (fs.statSync(abs).isDirectory()) return { path: rel, directory: true, entries: fs.readdirSync(abs, { withFileTypes: true }).filter(d => !d.name.startsWith(".")).map(d => d.isDirectory() ? d.name + "/" : d.name).sort().slice(0, 300), hint: "a directory: call harness.read on one of these entries" };
+          const t = fs.readFileSync(abs, "utf8"); return { path: rel, bytes: t.length, content: t.slice(0, 60_000) };
+        }
         catch (e) { return { error: e.message }; }
       }
     },

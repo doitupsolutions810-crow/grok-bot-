@@ -2741,3 +2741,23 @@ test("isFinding: Microsoft Edge, 'could involve' and 'this suggests we can' are 
     "The readable areas include src, tests and docs. This suggests we can find and propose specific edge cases from the tests directory."]) assert.equal(D.isFinding(s), false, s);
   assert.equal(D.isFinding("harness.read on tests/x failed with ENOENT although harness.list showed the file."), true);
 });
+
+// ================= round 62: CI 50355655292 — Edge derail gone; harness.read on a directory; negative-search and plan eurekas =================
+test("harness.read on a directory lists its entries instead of EISDIR", async () => {
+  process.env.HARNESS_ROOT = process.cwd();
+  const h = await import("../../src/agents/harness.js");
+  const read = h.harnessTools().find(t => t.name === "harness.read");
+  const r = await read.run({ path: "src/" });
+  assert.equal(r.directory, true);
+  assert.ok(r.entries.includes("agents/"), JSON.stringify(r).slice(0, 200));
+  assert.ok(!r.entries.some(e => e.startsWith(".")));
+  const f = await read.run({ path: "package.json" });
+  assert.ok(f.content && !f.directory);
+});
+test("isFinding: 'file does not mention edge cases', 'no teammates have identified', 'the next step is' are not discoveries", async () => {
+  const D = await import("../../src/agents/dialogue.js");
+  for (const s of ["The `./registry.js` file does not mention any edge cases.", "The `src/agents/index.js` file does not contain a list of edge case tests.",
+    "It appears that no teammates have identified edge cases in this system.", "The most pressing next step is to ensure that users can create agents, name them, and write custom instructions."]) assert.equal(D.isFinding(s), false, s);
+  const { selfSearchHint } = await import("../../src/tools/research.js");
+  assert.match(selfSearchHint("edge cases in this system"), /grep -rn/);
+});

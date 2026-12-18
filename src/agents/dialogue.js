@@ -247,6 +247,10 @@ NOT_A_FINDING.push(
   /\bmicrosoft\s+edge\b|\bedge('s)?\s+(handles|browser|features?)\b/i,
   /\b(test(\s+case)?|scenario|approach)\s+(\w+\s+){0,4}could\s+involve\b/i,
   /\bthis\s+suggests\s+(that\s+)?we\s+(can|could|should|might)\b/i,
+  // CI 50355655292: a file that lacks a word, posted as a eureka; and a plan posted as one
+  /\b(file|directory|folder|module|page)\s+(does\s+not|doesn't)\s+(mention|contain|include|list|have)\b/i,
+  /\bno\s+teammates?\s+(has|have)\s+identified\b/i,
+  /^\s*the\s+(most\s+(pressing|important|urgent)\s+)?next\s+step\s+is\b/i,
   // "I have discovered that simulating… with curl… can be a powerful way to test…": a method guessed, nothing run
   /\b(discovered|found|learned|realized|noticed)\s+that\b[^.]{0,200}\b(can|could|may|might|would)\s+be\s+(a|an)\s+([a-z-]+\s+){0,2}(way|approach|method|tool|technique|starting point)\b/i,
   // "I need to test…", "I will use the network simulation tool available on my node…", "I will first check…"

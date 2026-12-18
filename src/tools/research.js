@@ -232,5 +232,5 @@ export function selfSearchHint(q) {
   if (!self && !bareEdge) return null;
   return "The web knows nothing about this system, and a search for \"edge cases\" returns pages about Microsoft Edge, which this system does not use. " +
     "Find this system's edge cases in its own source: harness.list, then harness.read on src/ and tests/, or run it on your node with node.exec. " +
-    "Search the web only for a specific outside subject (a library, an error message, an RFC).";
+    "Search the web only for a specific outside subject (a library, an error message, an RFC). To find a word inside this system's files, run grep -rn on your node or through terminal.";
 }

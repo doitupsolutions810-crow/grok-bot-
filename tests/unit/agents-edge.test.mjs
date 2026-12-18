@@ -496,3 +496,13 @@ test("A10: PATCH tools/mode/model on a renamed agent keeps id and rejects bad va
   assert.equal((await call("PATCH", `/agents/${id}`, { emoji: "👨‍👩‍👧‍👦" })).status, 200);
   assert.equal(registry.getAgent(id).id, id);
 });
+
+// ---- round A11 ----
+test("A11: agent form surfaces delete failures and network errors instead of failing silently", () => {
+  const html = readFileSync(new URL("../../public/index.html", import.meta.url), "utf8");
+  const del = html.slice(html.indexOf('$("f_del").onclick'), html.indexOf("// ---------- runs"));
+  assert.match(del, /res\.ok|\.ok\b/, "delete must check the response status");
+  assert.match(del, /alert\(/, "delete failure must be shown to the user");
+  const save = html.slice(html.indexOf('$("f_save").onclick'), html.indexOf('$("f_del").onclick'));
+  assert.match(save, /catch/, "save must handle a network failure");
+});

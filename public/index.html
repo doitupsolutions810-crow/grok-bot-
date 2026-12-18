@@ -326,16 +326,25 @@ $("f_save").onclick = async () => {
   if (!editingId && (agentsData.models || []).length) body.model = agentsData.models[0];
   if (!body.name) return alert("Give your agent a name.");
   if (!body.job && !body.instructions) return alert("Add a job or custom instructions.");
-  const res = editingId
-    ? await fetch(`/api/agents/${editingId}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })
-    : await fetch("/api/agents", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  let res;
+  try {
+    res = editingId
+      ? await fetch(`/api/agents/${editingId}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })
+      : await fetch("/api/agents", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  } catch (e) { return alert("Could not reach the server: " + (e.message || e)); }
   const j = await res.json().catch(() => ({ errors: [`HTTP ${res.status}`] }));
   if (!res.ok || (!j.ok && !j.id)) return alert((j.errors || [j.error || `HTTP ${res.status}`]).join("\n"));
   $("editDlg").close(); loadTeam(); loadAgentsForChat();
 };
 $("f_del").onclick = async () => {
   if (!confirm("Delete this agent?")) return;
-  await fetch(`/api/agents/${editingId}`, { method: "DELETE" });
+  let res;
+  try { res = await fetch(`/api/agents/${editingId}`, { method: "DELETE" }); }
+  catch (e) { return alert("Could not reach the server: " + (e.message || e)); }
+  if (!res.ok) {
+    const j = await res.json().catch(() => ({}));
+    return alert((j.errors || [j.error || `Delete failed (HTTP ${res.status})`]).join("\n"));
+  }
   $("editDlg").close(); loadTeam(); loadAgentsForChat();
 };
 

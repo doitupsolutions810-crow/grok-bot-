@@ -146,6 +146,22 @@ export function nextTopic(knowledge = [], recentErrors = [], missionText = missi
   ].filter(Boolean).join("\n\n");
 }
 
+// A council seats at most 4 agents. CI 50216573405 asked a session for 5 (the user-created net-scout last)
+// and slice(0, 4) silently left net-scout out of every cycle. Seat agents the owner created first (they
+// are why the session was asked for), then rotate the rest by cycle so every agent named gets turns.
+export const COUNCIL_SEATS = 4;
+const CORE = new Set(["grok-main", "grok-researcher", "grok-scout", "grok-engineer", "grok-critic"]);
+export function cycleRoster(names, cycle = 0, seats = COUNCIL_SEATS) {
+  const list = [...new Set(names)];
+  if (list.length <= seats) return list;
+  const user = list.filter(n => !CORE.has(n)), core = list.filter(n => CORE.has(n));
+  const fixed = user.length >= seats ? [] : [...user];
+  const pool = user.length >= seats ? list : core;
+  const k = seats - fixed.length, off = ((cycle % pool.length) + pool.length) % pool.length;
+  const turn = Array.from({ length: k }, (_, i) => pool[(off + i) % pool.length]);
+  const pick = new Set([...fixed, ...turn]);
+  return list.filter(n => pick.has(n));
+}
 export async function growOnce({ council, runAgent, tools, getAgent, knowledge, agents, force = false }) {
   const today = new Date().toISOString().slice(0, 10);
   if (state.day !== today) { state.day = today; state.today = 0; }
@@ -153,7 +169,7 @@ export async function growOnce({ council, runAgent, tools, getAgent, knowledge, 
   if (!force && state.today >= maxPerDay()) return { skipped: `daily limit reached (${maxPerDay()})` };
   state.running = true; state.today++;
   const startedAt = new Date().toISOString();
-  const roster = (agents && agents.length >= 2 ? agents : ["grok-main", "grok-researcher"]).slice(0, 4);
+  const roster = cycleRoster(agents && agents.length >= 2 ? agents : ["grok-main", "grok-researcher"], state.today - 1);
   try {
     const topic = nextTopic(knowledge({ limit: 5 }), events({ kind: "error", limit: 20 }));
     record("cycle", { agent: "lattice", text: `growth cycle started with ${roster.join(", ")}`, data: { roster } });
@@ -223,7 +239,7 @@ export function highlights({ runIds, limit = 10 } = {}) {
   return pool.filter(e => ["eureka", "say", "reasoning", "thought", "tool_call", "answer"].includes(e.kind))
     .map(e => {
       if (!highlightFilter || !["say", "thought", "answer", "eureka"].includes(e.kind)) return e;
-      const t = highlightFilter(e.text);
+      const t = highlightFilter(e.text, e);
       return t ? (t === e.text ? e : { ...e, text: t }) : null;
     })
     .filter(Boolean)

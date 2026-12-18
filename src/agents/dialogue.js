@@ -232,6 +232,10 @@ export function untriedToolClaim(text, agent, recentEvents = null) {
 NOT_A_FINDING.push(
   // "…no recorded edge cases… This suggests that our current understanding… is complete." An empty board proves nothing.
   /\b(suggests|means|shows|indicates|confirms)\s+that\s+(our|the)\s+(current\s+)?(understanding|knowledge|coverage|picture)\b[^.]{0,120}\b(complete|sufficient|comprehensive|thorough)\b/i,
+  // CI 50216573405: "the team knowledge board is empty, suggesting that all potential edge cases have likely been identified and tested"
+  /\b(empty|no\s+recorded|nothing\s+recorded|no\s+known)\b[^.]{0,120}\b(suggest(s|ing)?|mean(s|ing)?|impl(y|ies|ying)|indicat(es|ing))\s+that\b[^.]{0,120}\b(identified|tested|covered|handled|complete|resolved)\b/i,
+  // "…confirming that the environment is correctly set up…", "The environment is correctly configured… without any issues…"
+  /\b(environment|system|setup|configuration|everything)\s+is\s+(correctly|properly|fully)\s+(set up|configured|working)\b/i,
   // "I have discovered that simulating… with curl… can be a powerful way to test…": a method guessed, nothing run
   /\b(discovered|found|learned|realized|noticed)\s+that\b[^.]{0,200}\b(can|could|may|might|would)\s+be\s+(a|an)\s+([a-z-]+\s+){0,2}(way|approach|method|tool|technique|starting point)\b/i,
   // "I need to test…", "I will use the network simulation tool available on my node…", "I will first check…"
@@ -249,7 +253,7 @@ NOT_A_FINDING.push(
 // CI 50167157711 (round 53 run): "The draft test plan… has been shared with the team" and "I've drafted the
 // agenda for our meeting…" when the only calls were team.knowledge and team.say: no plan, file or card
 // existed. Drafting, sharing, sending, testing and verifying are claims of work too, active or passive.
-const DONE_VERBS = "created|added|installed|ran|run|executed|deployed|written|wrote|updated|built|fixed|patched|started|launched|drafted|shared|sent|prepared|completed|finished|tested|verified|confirmed|scheduled|uploaded|saved|implemented|initiated|proposed|stored|recorded|discovered";
+const DONE_VERBS = "created|added|installed|ran|run|executed|deployed|written|wrote|updated|built|fixed|patched|started|launched|drafted|shared|sent|prepared|completed|finished|tested|verified|confirmed|scheduled|uploaded|saved|implemented|initiated|proposed|stored|recorded|discovered|create|write|run|use|configure|customi[sz]e|add|build";
 const DONE = new RegExp(`\\b(successfully|i\\s+have|i've|we\\s+have|we've|(has|have)\\s+(now\\s+)?been)\\s+(${DONE_VERBS})\\b|\\b(${DONE_VERBS})\\s+successfully\\b`, "i");
 export function unbackedSuccess(text, agent, recentEvents = null) {
   if (!DONE.test(String(text ?? ""))) return false;
@@ -475,10 +479,12 @@ export async function council({ topic, agents, rounds = 1, runAgent, tools, getA
 // Session highlights are what the owner reads first. A message, answer or thought shows there only when
 // at least one of its sentences (or EUREKA lines) is a finding; plans, forecasts and mission echoes stay
 // in the full Lattice log. Repeated sentences inside one message are shown once.
-export function highlightText(text) {
+// With the event, a part that claims work its agent never backed with a call that acts is dropped too
+// (CI 50216573405: grok-engineer's eureka "Users can successfully create agents…" came with no tool call).
+export function highlightText(text, ev = null) {
   const parts = String(text ?? "").replace(/\bEUREKA:\s*/gi, "\n").split(/\n+|(?<=[.!])\s+(?=[A-Z])/).map(x => x.trim()).filter(Boolean);
   const seen = new Set(), kept = [];
-  for (const p of parts) { const k = p.toLowerCase(); if (seen.has(k)) continue; seen.add(k); if (isFinding(p)) kept.push(p); }
+  for (const p of parts) { const k = p.toLowerCase(); if (seen.has(k)) continue; seen.add(k); if (isFinding(p) && !(ev?.agent && unbackedSuccess(p, ev.agent))) kept.push(p); }
   return kept.length ? kept.join(" ") : null;
 }
 lattice.setHighlightFilter?.(highlightText);

@@ -2652,3 +2652,33 @@ test("toAgent: a user agent's name and custom instructions land in the system pr
   assert.ok(a.systemPrompt.endsWith("Custom instructions from your owner (follow these):\nReport only what a tool returned."));
   assert.ok(!R.toAgent({ id: "x", name: "X", job: "j", instructions: "   " }).systemPrompt.includes("Custom instructions"));
 });
+
+// ================= round 58: CI 50216573405 — the user's agent never got a seat; empty board as proof; "correctly set up" =================
+test("cycleRoster: a 5-agent session seats the owner's agent every cycle and rotates the core agents", async () => {
+  const L = await import("../../src/agents/lattice.js");
+  const names = ["grok-main", "edge-critic", "grok-scout", "grok-engineer", "net-scout"];
+  const seen = new Set();
+  for (let c = 0; c < 4; c++) {
+    const r = L.cycleRoster(names, c);
+    assert.equal(r.length, 4);
+    assert.ok(r.includes("net-scout") && r.includes("edge-critic"), `cycle ${c}: ${r}`);
+    r.forEach(n => seen.add(n));
+  }
+  assert.equal(seen.size, 5, "every named agent gets a turn");
+  assert.deepEqual(L.cycleRoster(["grok-main", "edge-critic"], 7), ["grok-main", "edge-critic"]);
+  assert.deepEqual(L.cycleRoster(["a", "a", "b"], 0), ["a", "b"], "duplicates take one seat");
+  const many = ["u1", "u2", "u3", "u4", "u5", "grok-main"];
+  const all = new Set(); for (let c = 0; c < 6; c++) L.cycleRoster(many, c).forEach(n => all.add(n));
+  assert.equal(all.size, 6, "more owner agents than seats still rotate through everyone");
+});
+test("isFinding/highlightText: empty board as proof, 'correctly set up', and unbacked 'can successfully create' are dropped", async () => {
+  const D = await import("../../src/agents/dialogue.js");
+  for (const s of [
+    "Despite our current lack of recorded edge cases, the team knowledge board is empty, suggesting that all potential edge cases have likely been identified and tested.",
+    "The environment is correctly configured for creating and customizing agents without any issues related to redirection.",
+    "Users can successfully create agents and write custom instructions, confirming that the environment is correctly set up for these tasks.",
+  ]) assert.equal(D.isFinding(s), false, s);
+  const talk = [{ agent: "grok-engineer", kind: "tool_result", text: "team.knowledge: []", data: { tool: "team.knowledge", ok: true } }];
+  assert.equal(D.unbackedSuccess("Users can successfully create agents with names.", "grok-engineer", talk), true);
+  assert.equal(D.isFinding("The command `tee` is attempting to write to `/dev/tty`, which is not a valid device in the node's terminal."), true);
+});

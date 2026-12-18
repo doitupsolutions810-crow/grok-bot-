@@ -31,6 +31,9 @@ export function readConfig() {
   cfg.bots = cfg.bots.filter(b => b && typeof b.id === "string");
   // old rosters can hold the same id twice: the first one wins, so lists and lookups agree
   { const seen = new Set(); cfg.bots = cfg.bots.filter(b => !seen.has(b.id) && seen.add(b.id)); }
+  // ...and the same name twice (any case/NFC form): the first wins, matching name lookups
+  { const seen = new Set(); const nk = b => String(b.name || "").normalize("NFC").trim().toLowerCase();
+    cfg.bots = cfg.bots.filter(b => { const k = nk(b); if (!k) return true; return !seen.has(k) && seen.add(k); }); }
   if (!cfg.mcpServers || typeof cfg.mcpServers !== "object") cfg.mcpServers = {};
   lastGood = structuredClone(cfg);
   return cfg;

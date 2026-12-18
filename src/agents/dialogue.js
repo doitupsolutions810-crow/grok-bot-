@@ -453,6 +453,16 @@ export function dropSelfAddress(text, agent = {}) {
   return String(text ?? "").replace(re, (_m, lead, c) => lead + c.toUpperCase()).replace(tail, "$1");
 }
 
+// CI 50193646977 / 50219388126: the council kept proposing textbook targets this stack does not have
+// (logins with expired or locked accounts; logs of mysql, redis and nginx). Name what really exists.
+export const GROUNDING =
+  "Ground every proposal in what this system really has. Its HTTP API (under /api, token-gated) serves " +
+  "/chat, /chat/stream, /agents, /bots, /council, /dialogue, /knowledge, /skills, /tools, /tools/:name/invoke, " +
+  "/tasks, /runs, /approvals, /harness/proposals, /research/envs, /rag/ingest, /rag/search, /nodes and /lattice/*; " +
+  "/mcp is the MCP endpoint. It has no user logins, accounts, passwords or databases, and it runs no mysql, " +
+  "redis or nginx. Your node runs only the services you started with node.service; call node.service list " +
+  "before naming one. Name only tools you were given, and prefer a test you can run this turn.";
+
 // ---------- council: a real round-table between named agents ----------
 export async function council({ topic, agents, rounds = 1, runAgent, tools, getAgent, runId = "" }) {
   topic = clean(topic, 2000);
@@ -467,6 +477,7 @@ export async function council({ topic, agents, rounds = 1, runAgent, tools, getA
       const thread = feed({ runId, limit: 30 }).map(m => `${m.from}${m.to !== "*" ? ` → ${m.to}` : ""}: ${m.text}`).join("\n\n");
       const prompt = `You are ${a.name || a.id} in a team council (round ${r + 1} of ${rounds}).\n` +
         `Topic: ${topic}\n\nConversation so far:\n${thread}\n\n` +
+        GROUNDING + "\n\n" +
         "Use your tools or skills if they help. Then reply to your teammates in a short paragraph of proper English: " +
         "build on or challenge what they said, and end with one concrete next step. Add an \"EUREKA:\" line only for a genuinely new insight.";
       let text;

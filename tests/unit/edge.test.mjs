@@ -2665,3 +2665,15 @@ test("eureka board: an empty team.knowledge search and 'is a proactive strategy'
   assert.equal(D.isFinding("Establishing a routine of reviewing and proposing improvements is a proactive strategy to ensure the system remains robust and adaptable."), false);
   assert.equal(D.isFinding("Writing to /home/user/logs/app.log on grok-node-api fails with EACCES; /tmp/app.log succeeds."), true);
 });
+
+// ================= round 60: council grounded in the real surfaces (CI 50219388126) =================
+test("council: every turn's prompt names the real endpoints and rules out logins and services the stack lacks", async () => {
+  const D = await import("../../src/agents/dialogue.js");
+  for (const k of ["/chat", "/agents", "/council", "/tools/:name/invoke", "/mcp", "node.service list", "no user logins", "mysql"]) assert.ok(D.GROUNDING.includes(k), k);
+  const prompts = [];
+  const runAgent = async (a, prompt) => { prompts.push(prompt); return "I ran node.exec `ls`; it listed package.json."; };
+  const getAgent = id => ({ id, name: id });
+  await D.council({ topic: "Which edge case next?", agents: ["grok-main", "edge-critic"], rounds: 1, runAgent, tools: [], getAgent, runId: "r60" });
+  assert.equal(prompts.length, 2);
+  for (const p of prompts) assert.ok(p.includes(D.GROUNDING));
+});

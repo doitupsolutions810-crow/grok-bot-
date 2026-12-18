@@ -387,3 +387,26 @@ test("A6: whitespace-only and control-only fields are refused, not stored as bla
   assert.equal((await call("PATCH", `/agents/${a.body.id}`, { job: "  \u0001 " })).status, 400);
   assert.equal(registry.getAgent(a.body.id).job, "real");
 });
+
+// ---- round A7 ----
+test("A7: NFC and NFD spellings of one name are the same agent (409), stored as NFC", async () => {
+  const a = await call("POST", "/agents", { name: "Caf\u00e9 Scout", job: "j" });
+  assert.equal(a.status, 201);
+  assert.equal(a.body.agent.name, "Caf\u00e9 Scout");
+  const b = await call("POST", "/agents", { name: "Cafe\u0301 Scout", job: "j" });
+  assert.equal(b.status, 409);
+  assert.equal(registry.findAgent("Cafe\u0301 Scout").id, a.body.id);
+});
+
+test("A7: zero-width and bidi-override characters are stripped from names, so lookalikes can't dodge the clash check", async () => {
+  const a = await call("POST", "/agents", { name: "Look Alike", job: "j" });
+  assert.equal(a.status, 201);
+  assert.equal((await call("POST", "/agents", { name: "Look\u200B Alike", job: "j" })).status, 409);
+  assert.equal((await call("POST", "/agents", { name: "\u202ELook Alike\u202C", job: "j" })).status, 409);
+  assert.equal((await call("POST", "/agents", { name: "\u200B\u200D\uFEFF", job: "j" })).status, 400);
+  const c = await call("POST", "/agents", { name: "Zero\u2060Width Ok", job: "j\u200Bob", instructions: "be\u200B nice" });
+  assert.equal(c.status, 201);
+  assert.equal(c.body.agent.name, "ZeroWidth Ok");
+  assert.equal(c.body.agent.job, "job");
+  assert.equal(c.body.agent.instructions, "be nice");
+});

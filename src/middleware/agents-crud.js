@@ -60,8 +60,11 @@ const clean = s => String(s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u0
 function normalize(body) {
   const out = {};
   for (const k of FIELDS) if (body[k] !== undefined) out[k] = body[k];
+  // NFC so "é" typed two ways is one name; invisible/bidi-override characters go from text
+  // fields (ZWNJ/ZWJ stay: Persian and emoji sequences need them) so lookalike names can't dodge clash checks.
+  const INVISIBLE = /[\u200B\u200E\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF\u00AD]/g;
   for (const k of ["name", "job", "instructions", "emoji", "trigger", "model"]) {
-    if (typeof out[k] === "string") out[k] = clean(out[k]).trim();
+    if (typeof out[k] === "string") out[k] = clean(out[k]).normalize("NFC").replace(k === "emoji" ? /$^/g : INVISIBLE, "").trim();
   }
   // single-line fields: a newline in a name/job would break out of the role line in the system prompt
   for (const k of ["name", "job", "emoji", "trigger", "model"]) if (typeof out[k] === "string") out[k] = out[k].replace(/\s+/g, " ");

@@ -106,19 +106,19 @@ export function toAgent(b) {
 // falls back to the chief of staff.
 export function findAgent(id) {
   const { agents, bots } = loadAgents();
-  const key = String(id ?? "");
+  const key = String(id ?? "").normalize("NFC");
   const lower = key.toLowerCase();
   const hit = agents[key] ||
     bots.find(b => b.id === key) || bots.find(b => b.name === key) ||
-    bots.find(b => String(b.name || "").toLowerCase() === lower);
+    bots.find(b => String(b.name || "").normalize("NFC").toLowerCase() === lower);
   return toAgent(hit || agents["grok-main"] || Object.values(agents)[0]);
 }
 
 // Strict lookup: null when nothing by that id/name exists (no fallback).
 export function getAgent(id) {
   const { agents, bots } = loadAgents();
-  const key = String(id ?? "");
+  const key = String(id ?? "").normalize("NFC");
   const lower = key.toLowerCase();
-  const hit = agents[key] || bots.find(b => b.id === key) || bots.find(b => String(b.name || "").toLowerCase() === lower);
+  const hit = agents[key] || bots.find(b => b.id === key) || bots.find(b => String(b.name || "").normalize("NFC").toLowerCase() === lower);
   return hit ? toAgent(hit) : null;
 }

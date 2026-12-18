@@ -141,6 +141,16 @@ NOT_A_FINDING.push(
 // CI 50053450904: "The terminal on the node will be crucial for running and debugging scripts…" (a forecast judgement)
 NOT_A_FINDING.push(/\b(will|would|should)\s+be\s+(crucial|essential|key|vital|critical|important|helpful|useful|invaluable|beneficial|instrumental)\b/i);
 
+// CI 50171427357: "…executing it successfully confirms that the user can create agents…", "verified that the
+// agent creation process is accessible and user-friendly", "I can immediately see the agent creation form…"
+// (the stack has no such form). Verdicts on the owner's mission and screens nobody opened are not findings.
+NOT_A_FINDING.push(/\b(confirms?|proves?|verif(y|ies|ied)|demonstrates?)\s+that\s+(the\s+)?(user|users|we|our|agents?|system|everything|it)\b.{0,120}?\b(can|works?|functions?|is\s+(accessible|working|functional|available))\b/i);
+NOT_A_FINDING.push(/\b(user-friendly|works?\s+as\s+intended|functionalit(y|ies)\s+work)\b/i);
+NOT_A_FINDING.push(/\bI\s+(can\s+)?(immediately\s+|clearly\s+)?(see|noticed?|observed?)\s+(the\s+|a\s+|an\s+)?.{0,50}?\b(form|button|page|screen|dialog|window|menu|ui)\b/i);
+// CI 50177075421: "The `test-coverage-sweep` playbook is crucial for…", "…playbook is designed to find…",
+// "The playbook `test-coverage-sweep` is not found on the node." (it was never loaded with skill.load)
+NOT_A_FINDING.push(/\b(playbook|skill)\b.{0,60}?\b(is\s+designed\s+to|is\s+(crucial|essential|key|vital)\s+for|(is|was)\s+not\s+found\s+on\s+the\s+node)\b/i);
+
 // CI 50167157711: "A good starting point would be to create a simple test plan…" (advice, not a finding)
 NOT_A_FINDING.push(/\b(a\s+)?(good|great|solid|sensible|natural|logical|reasonable)\s+(starting\s+point|first\s+step|place\s+to\s+(start|begin))\s+(would|could|might|will|is)\b/i);
 

@@ -1,3 +1,4 @@
+import { readdirSync } from "node:fs";
 // Agent nodes: every agent (and every spawned subagent) gets its OWN machine.
 //
 // A node is a dedicated container (default image ubuntu:24.04) created on first use:
@@ -150,6 +151,21 @@ export async function execIn(docker, name, command, { timeoutMs = 30_000, workdi
 
 // CI 49724063364: grok-main found "the `sudo` command is not available on the node" and stalled. Agents
 // are root on their own node, so a leading sudo (with its plain flags) is dropped at each command start.
+// CI 50177075421: grok-main ran node.exec looking for the "test-coverage-sweep" playbook, then filed
+// "The playbook `test-coverage-sweep` is not found on the node." Playbooks aren't files on a node; they
+// load through skill.load. When a failed command names one, say so in the result.
+export function skillNames(dir = process.env.SKILLS_DIR || "/app/skills") {
+  try { return readdirSync(dir, { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name); } catch { return []; }
+}
+export function playbookHint(command, result = {}, names = skillNames()) {
+  const failed = result.ok === false || (result.exitCode ?? 0) !== 0 || /not found|no such file/i.test(`${result.stdout || ""}${result.stderr || ""}`);
+  if (!failed) return "";
+  const hit = names.find(n => String(command).includes(n));
+  if (!hit && !/\b(playbook|skill)s?\b/i.test(String(command))) return "";
+  return hit ? `"${hit}" is a playbook, not a file on your node: load it with skill.load {"name":"${hit}"} and follow its steps.`
+             : "Playbooks are not files on your node: list them with skill.list and load one with skill.load.";
+}
+
 export function rootCommand(command) {
   return String(command ?? "").replace(/(^|&&|\|\||;|\||\n|\$\(|`)(\s*)sudo((?:\s+-[a-zA-Z]+)*)\s+(?=\S)/g, "$1$2");
 }
@@ -219,7 +235,9 @@ export function nodeTools(getDocker, findAgentFn) {
         const { agent, key } = who(ctx);
         const { name } = await ensureNode(getDocker(), agent, { key, ephemeral: !!ctx?.nodeKey });
         const t = Math.min(Math.max(1, Number(timeoutSec) || 30), 600) * 1000;
-        return { node: name, ...(await execIn(getDocker(), name, rootCommand(command), { timeoutMs: t })) };
+        const out = { node: name, ...(await execIn(getDocker(), name, rootCommand(command), { timeoutMs: t })) };
+        const hint = playbookHint(command, out);
+        return hint ? { ...out, hint } : out;
       }
     },
     {

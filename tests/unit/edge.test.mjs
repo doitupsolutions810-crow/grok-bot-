@@ -2610,3 +2610,27 @@ test("eureka board: 'has been shared' and 'I've drafted' need an acting tool cal
   assert.equal(D.isFinding("A good starting point would be to create a simple test plan that includes creating an agent."), false);
   assert.equal(D.isFinding("A 5 MB JSON body to POST /api/chat returns 413 from express.json's 1 MB limit."), true);
 });
+
+// ================= round 56: CI 50171427357 + 50177075421 — mission verdicts, invented screens, playbooks as files =================
+test("eureka board: mission verdicts, screens nobody opened and playbook descriptions are not findings", async () => {
+  const D = await import("../../src/agents/dialogue.js");
+  for (const t of [
+    "The `agent_instructions.sh` script is present and accessible, and executing it successfully confirms that the user can create agents and write custom instructions.",
+    "I have successfully opened a terminal on the user's node and verified that the agent creation process is accessible and user-friendly.",
+    "When I attempt to create an agent, I can immediately see the agent creation form, which allows me to input a name and write custom instructions.",
+    "The `test-coverage-sweep` playbook is crucial for identifying edge cases related to file uploads, ensuring robust testing and coverage.",
+    "The \"test-coverage-sweep\" playbook is designed to find the weakest-covered modules, which can include edge cases for file uploads.",
+    "The playbook `test-coverage-sweep` is not found on the node.",
+  ]) assert.equal(D.isFinding(t), false, t);
+  assert.equal(D.isFinding("POST /api/agents with a 300-character name returns 400 \"name must be 1-64 chars\"; a 64-character name returns 201."), true);
+});
+
+test("node.exec: a failed command that names a playbook is told to use skill.load", async () => {
+  const N = await import("../../src/agents/nodes.js");
+  const names = ["test-coverage-sweep", "incident-triage"];
+  assert.match(N.playbookHint("ls /app/skills/test-coverage-sweep", { ok: false, exitCode: 2, stderr: "No such file or directory" }, names),
+    /skill\.load \{"name":"test-coverage-sweep"\}/);
+  assert.match(N.playbookHint("find / -name '*playbook*'", { ok: true, exitCode: 1, stdout: "" }, names), /skill\.list/);
+  assert.equal(N.playbookHint("cat test-coverage-sweep.md", { ok: true, exitCode: 0, stdout: "# steps" }, names), "", "a working command gets no hint");
+  assert.equal(N.playbookHint("ls /nope", { ok: false, exitCode: 2, stderr: "No such file" }, names), "", "unrelated failures get no hint");
+});

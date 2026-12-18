@@ -642,3 +642,35 @@ test("A16: whitespace-only instructions add no Custom instructions block", async
   assert.equal(r.status, 201, JSON.stringify(r.body));
   assert.ok(!registry.getAgent(r.body.id).systemPrompt.includes("Custom instructions"));
 });
+
+// ---- round A17 ----
+test("A17: a roster with null/non-object/nameless bot entries still lists, creates and chats", async () => {
+  const good = await call("POST", "/agents", { name: "Survivor A17", job: "x" });
+  assert.equal(good.status, 201);
+  const cfg = roster();
+  const saved = JSON.stringify(cfg);
+  cfg.bots = [null, 42, "str", {}, { id: "", name: "" }, { id: "noname" }, ...cfg.bots];
+  writeFileSync(process.env.AGENTS_FILE, JSON.stringify(cfg));
+  try {
+    const l = await call("GET", "/agents");
+    assert.equal(l.status, 200, JSON.stringify(l.body));
+    const c = await call("POST", "/agents", { name: "After Junk A17", job: "y" });
+    assert.equal(c.status, 201, JSON.stringify(c.body));
+    const p = await call("PATCH", `/agents/${good.body.id}`, { job: "changed" });
+    assert.equal(p.status, 200, JSON.stringify(p.body));
+    const d = await call("DELETE", `/agents/${c.body.id}`);
+    assert.equal(d.status, 200, JSON.stringify(d.body));
+    assert.ok(registry.getAgent(good.body.id));
+  } finally { writeFileSync(process.env.AGENTS_FILE, saved); }
+});
+
+test("A17: a roster whose bots field is not an array does not crash create", async () => {
+  const saved = JSON.stringify(roster());
+  const cfg = roster(); cfg.bots = "oops";
+  writeFileSync(process.env.AGENTS_FILE, JSON.stringify(cfg));
+  try {
+    const c = await call("POST", "/agents", { name: "Array Fix A17", job: "y" });
+    assert.equal(c.status, 201, JSON.stringify(c.body));
+    assert.ok(Array.isArray(roster().bots));
+  } finally { writeFileSync(process.env.AGENTS_FILE, saved); }
+});

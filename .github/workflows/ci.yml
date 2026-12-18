@@ -190,7 +190,7 @@ jobs:
             for (const e of ev) {
               const a = by[e.agent || "?"] ||= { kinds: {}, ok: {}, fail: {}, unverified: 0, custom: 0, said: 0 };
               a.kinds[e.kind] = (a.kinds[e.kind] || 0) + 1;
-              if (e.kind === "tool_result") { const t = e.data?.tool || String(e.text).split(":")[0]; const bad = e.data?.ok === false || /:\s*error:/i.test(e.text || ""); (bad ? a.fail : a.ok)[t] = ((bad ? a.fail : a.ok)[t] || 0) + 1; }
+              if (e.kind === "tool_result") { const t = e.data?.tool || String(e.text).split(":")[0]; const bad = e.data?.ok === false || /:\s*error:/i.test(e.text || ""); (bad ? a.fail : a.ok)[t] = ((bad ? a.fail : a.ok)[t] || 0) + 1; if (bad && (a.errs ||= []).length < 3) a.errs.push(String(e.text || "").slice(0, 220)); }
               if (e.kind === "thought" && /^\(unverified/.test(e.text || "")) a.unverified++;
               if (e.kind === "prompt" && e.data?.custom) a.custom++;
               if (e.kind === "say") a.said++;
@@ -201,6 +201,7 @@ jobs:
               const k = a.kinds;
               md.push(`| ${n} | ${k.prompt || 0} (${a.custom}) | ${k.thought || 0} | ${k.reasoning || 0} | ${k.tool_call || 0} | ${fmt(a.ok)} | ${fmt(a.fail)} | ${a.said} | ${k.eureka || 0} | ${a.unverified} |`);
               if (n !== "?") console.log(`::notice title=deep ${n}::prompts ${k.prompt || 0} (custom instructions in ${a.custom}); tool calls ${k.tool_call || 0}; ok ${esc(fmt(a.ok))}; failed ${esc(fmt(a.fail))}; said ${a.said}; eurekas ${k.eureka || 0}; unverified claims ${a.unverified}`);
+              for (const er of (n !== "?" ? a.errs || [] : [])) console.log(`::notice title=deep ${n} error::${esc(er)}`);
             }
             fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md.join("\n") + "\n");
             const ns = by["net-scout"];

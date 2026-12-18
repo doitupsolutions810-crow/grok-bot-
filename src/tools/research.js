@@ -91,6 +91,7 @@ export const webSearchTool = {
   async run({ query, limit = 8 } = {}) {
     const q = typeof query === "string" ? query.trim().slice(0, 400) : "";
     if (!q) return { error: "query required" };
+    const self = selfSearchHint(q); if (self) return { error: self };
     const n = clampInt(limit, 1, 20, 8);
     try {
       if (process.env.SEARXNG_URL) {
@@ -219,3 +220,17 @@ export const githubReadTool = {
 };
 
 export const researchTools = [webSearchTool, webScrapeTool, githubSearchTool, githubReadTool];
+
+// CI 50238185906 and 50241692001: the council searched the web for this system's edge cases, got Microsoft Edge
+// pages, and two rounds of eurekas were about Edge's "AI features" and "tab organization". A query about THIS
+// system, or a bare "edge cases" query with no real subject, is answered with where the answer really is.
+export function selfSearchHint(q) {
+  const s = String(q || "").toLowerCase();
+  const self = /\b(this|our|the)\s+(system|harness|bot|agents?|os)\b|\bgrok[\s-]?bot\b|\bcrowos\b|\blattice\b/.test(s);
+  const rest = s.replace(/\bedge[\s-]?cases?\b|\b(test(ing|s)?|find|common|potential|next|which|what|should|we|to|the|a|in|for|of|and|or|most|critical|important|issues?|bugs?)\b|[^a-z0-9\s]/g, " ").trim().split(/\s+/).filter(Boolean);
+  const bareEdge = /\bedge[\s-]?cases?\b/.test(s) && rest.length < 2;
+  if (!self && !bareEdge) return null;
+  return "The web knows nothing about this system, and a search for \"edge cases\" returns pages about Microsoft Edge, which this system does not use. " +
+    "Find this system's edge cases in its own source: harness.list, then harness.read on src/ and tests/, or run it on your node with node.exec. " +
+    "Search the web only for a specific outside subject (a library, an error message, an RFC).";
+}

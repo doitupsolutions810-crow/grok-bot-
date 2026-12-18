@@ -243,6 +243,10 @@ NOT_A_FINDING.push(
   // CI 50238185906: generic advice put on the board as eurekas
   /\b(can|could|should)\s+be\s+(further\s+)?(refined|improved|enhanced|extended)\s+to\s+include\b/i,
   /\bwhich\s+(are|is)\s+crucial\s+for\s+(robustness|reliability|usability|production)\b/i,
+  // CI 50241692001: Microsoft Edge pages read as facts about this system; hypotheticals and directory listings as eurekas
+  /\bmicrosoft\s+edge\b|\bedge('s)?\s+(handles|browser|features?)\b/i,
+  /\b(test(\s+case)?|scenario|approach)\s+(\w+\s+){0,4}could\s+involve\b/i,
+  /\bthis\s+suggests\s+(that\s+)?we\s+(can|could|should|might)\b/i,
   // "I have discovered that simulating… with curl… can be a powerful way to test…": a method guessed, nothing run
   /\b(discovered|found|learned|realized|noticed)\s+that\b[^.]{0,200}\b(can|could|may|might|would)\s+be\s+(a|an)\s+([a-z-]+\s+){0,2}(way|approach|method|tool|technique|starting point)\b/i,
   // "I need to test…", "I will use the network simulation tool available on my node…", "I will first check…"

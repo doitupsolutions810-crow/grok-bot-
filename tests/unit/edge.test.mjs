@@ -2722,3 +2722,22 @@ test("web.search tells agents the web doesn't know this system", async () => {
   const src = (await import("node:fs")).readFileSync(new URL("../../src/tools/research.js", import.meta.url), "utf8");
   assert.match(src, /The web knows nothing about THIS system[^"]*harness\.read/);
 });
+
+// ================= round 61: CI 50241692001 — council still chased Microsoft Edge; hypotheticals and listings as eurekas =================
+test("web.search: a query about this system or a bare 'edge cases' gets pointed at the source", async () => {
+  const { selfSearchHint, webSearchTool } = await import("../../src/tools/research.js");
+  for (const q of ["edge cases", "common edge cases to test", "edge cases in this system", "grok bot edge cases", "which edge case should we test next", "lattice monitoring bugs"])
+    assert.match(selfSearchHint(q) || "", /harness\.list/, q);
+  for (const q of ["better-sqlite3 SQLITE_BUSY edge cases", "node child_process spawn EAGAIN", "RFC 3986 percent encoding edge cases", "docker exec -i stdin closed"])
+    assert.equal(selfSearchHint(q), null, q);
+  const r = await webSearchTool.run({ query: "edge cases" });
+  assert.match(r.error, /Microsoft Edge, which this system does not use/);
+});
+test("isFinding: Microsoft Edge, 'could involve' and 'this suggests we can' are not discoveries", async () => {
+  const D = await import("../../src/agents/dialogue.js");
+  for (const s of ["The web search results indicate that Microsoft Edge is the browser being used in this system.",
+    "Testing an edge case where the user navigates to a non-existent URL will also expose issues related to how Edge handles invalid input.",
+    "A simple test case to validate custom instructions could involve creating an agent, writing a basic command, and observing the outcome.",
+    "The readable areas include src, tests and docs. This suggests we can find and propose specific edge cases from the tests directory."]) assert.equal(D.isFinding(s), false, s);
+  assert.equal(D.isFinding("harness.read on tests/x failed with ENOENT although harness.list showed the file."), true);
+});

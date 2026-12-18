@@ -699,3 +699,37 @@ test("A18: an mcp server id of __proto__ is refused and never pollutes the proto
   assert.equal(r.status, 400, JSON.stringify(r.body));
   assert.equal({}.command, undefined);
 });
+
+// ---- round A19 ----
+test("A19: env cannot spoof the node's own identity variables", async () => {
+  for (const k of ["AGENT_ID", "AGENT_NODE"]) {
+    const r = await call("POST", "/agents", { name: "Env Id A19", job: "x", env: { [k]: "main" } });
+    assert.equal(r.status, 400, k + " " + JSON.stringify(r.body));
+  }
+});
+
+test("A19: mcp command/args are bounded and a url or file:// command is refused", async () => {
+  const bad = [
+    { s: { command: "x".repeat(300) } },
+    { s: { command: "file:///etc/passwd" } },
+    { s: { command: "http://127.0.0.1:8080/mcp" } },
+    { s: { command: "npx", args: Array(100).fill("a") } },
+    { s: { command: "npx", args: ["a".repeat(3000)] } },
+    { s: { command: "npx", args: ["a\0b"] } },
+    { s: { command: "a\0b" } },
+    { s: { command: "npx", url: "http://169.254.169.254/" } },
+  ];
+  for (const b of bad) {
+    const r = await call("POST", "/agents", { name: "Mcp A19", job: "x", mcp: b });
+    assert.equal(r.status, 400, JSON.stringify(b) + " " + JSON.stringify(r.body));
+  }
+  const ok = await call("POST", "/agents", { name: "Mcp OK A19", job: "x", mcp: { s: { command: "npx", args: ["-y", "pkg"] } } });
+  assert.equal(ok.status, 201, JSON.stringify(ok.body));
+});
+
+test("A19: env values with newlines are fine as strings but non-string/huge are refused", async () => {
+  for (const env of [{ A: 1 }, { A: null }, { A: "x".repeat(2001) }, { A: "a\0b" }, { "A=B": "x" }, { "a": "x" }, { "A\nB": "x" }]) {
+    const r = await call("POST", "/agents", { name: "Env Bad A19", job: "x", env });
+    assert.equal(r.status, 400, JSON.stringify(env) + " " + JSON.stringify(r.body));
+  }
+});

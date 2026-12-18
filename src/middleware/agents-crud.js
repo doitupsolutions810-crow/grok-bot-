@@ -26,7 +26,9 @@ const FIELDS = ["name", "job", "instructions", "model", "tools", "mode", "trigge
 const LIMITS = { name: 64, job: 1000, instructions: 8000, emoji: 16 };
 const MAX_AGENTS = (() => { const n = Number(process.env.MAX_AGENTS); return Number.isFinite(n) && process.env.MAX_AGENTS !== "" && process.env.MAX_AGENTS != null ? Math.max(0, Math.floor(n)) : 200; })();
 
-export const slug = name => String(name || "").toLowerCase().normalize("NFKD")
+// Latin letters NFKD leaves whole (ß, æ, ø, ł, đ, þ, œ, ı) fold to ASCII so "Straße" is "strasse", not "stra-e".
+const FOLD = { "ß": "ss", "æ": "ae", "ø": "o", "ł": "l", "đ": "d", "þ": "th", "œ": "oe", "ı": "i", "ð": "d" };
+export const slug = name => String(name || "").toLowerCase().replace(/[ßæøłđþœıð]/g, c => FOLD[c]).normalize("NFKD")
   .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48).replace(/-+$/g, "");
 
 // Names in any script are allowed ("Агент", "調査係", "🦉 Owl"). When a name has no
@@ -38,8 +40,12 @@ function hashId(name) {
 }
 // First free id for a new name: its slug, else a hash; two names that differ only past
 // the 48-char slug cut (or hash to the same id) get -2, -3… instead of a false "exists".
+const NON_LATIN = /(?!\p{Script=Latin})\p{L}/u;
 export function idFor(name, taken) {
-  const base = slug(name) || hashId(name);
+  // A name with letters from a non-Latin script ("Агент 7", "調査係 Bot") gets a hash id:
+  // slugging only its Latin part would drop most of the name and hand a short id
+  // like "7" or "bot" that a later Latin-named agent is likelier to be addressed by.
+  const base = (NON_LATIN.test(String(name)) ? "" : slug(name)) || hashId(name);
   if (!taken.has(base)) return base;
   for (let n = 2; n < 10000; n++) { const id = `${base.slice(0, 44)}-${n}`; if (!taken.has(id)) return id; }
   return `${base.slice(0, 40)}-${Date.now().toString(36)}`;

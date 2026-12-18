@@ -157,3 +157,35 @@ test("20 parallel creates of one name: exactly one wins", async () => {
   assert.equal(rs.filter(r => r.status === 201).length, 1);
   assert.equal(roster().bots.filter(b => b.name === "Racer").length, 1);
 });
+
+// ---- round A2: mixed-script names (live run 50216684214 created "Агент mxsfho87" as id "mxsfho87") ----
+test("mixed-script names (Cyrillic + Latin) get a hash id instead of dropping the non-Latin part", async () => {
+  const r = await call("POST", "/agents", { name: "Агент zq81", job: "mixed" });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  assert.match(r.body.id, /^agent-[a-z0-9]+$/);
+  // a later Latin-only agent named after the dropped part keeps its own plain id
+  const l = await call("POST", "/agents", { name: "zq81", job: "latin" });
+  assert.equal(l.status, 201); assert.equal(l.body.id, "zq81");
+  assert.equal(registry.getAgent("zq81").job, "latin");
+  assert.equal(registry.getAgent("Агент zq81").job, "mixed");
+});
+
+test("Latin-script letters outside a-z (ß, é, ø) still slug normally; emoji never forces a hash", async () => {
+  for (const [name, id] of [["Straße Bot", "strasse-bot"], ["Café Helper", "cafe-helper"], ["Søren Æble", "soren-aeble"], ["🦊 Fox Two", "fox-two"]]) {
+    const r = await call("POST", "/agents", { name, job: "x" });
+    assert.equal(r.status, 201, `${name}: ${JSON.stringify(r.body)}`);
+    assert.equal(r.body.id, id, name);
+  }
+});
+
+test("chat by a name that equals another agent's id goes to the id owner, deterministically, regardless of roster order", async () => {
+  // id 'twin' belongs to the first agent; a second agent whose NAME is 'twin-x' gets id twin-x.
+  const a = await call("POST", "/agents", { name: "Twin", job: "id owner" });
+  assert.equal(a.status, 201); assert.equal(a.body.id, "twin");
+  // rename so the name no longer matches the id; a new agent then takes the name "twin"
+  const p = await call("PATCH", "/agents/twin", { name: "Twin Renamed" });
+  assert.ok(p.status < 300, JSON.stringify(p.body));
+  const b = await call("POST", "/agents", { name: "twin", job: "name owner" });
+  assert.equal(b.status, 409, "a new name equal to an existing agent's id must be refused: " + JSON.stringify(b.body));
+  assert.equal(registry.findAgent("twin").job, "id owner");
+});

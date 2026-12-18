@@ -90,7 +90,7 @@ const results = [
     const stamp = Date.now().toString(36);
     const name = `Агент ${stamp}`;
     const created = await post("/agents", { name, instructions: "Reply in one short sentence. Start your reply with the word OWL." }).then(j);
-    if (!created.ok || !/^agent-/.test(created.id || "")) throw new Error(`non-Latin name refused: ${JSON.stringify(created)}`);
+    if (!created.ok || !/^agent-/.test(created.id || "")) throw new Error(`mixed-script name refused or not given an agent- hash id: ${JSON.stringify(created)}`);
     const clash = await post("/bots", { name, instructions: "overwrite attempt" }).then(j);
     if (!clash.error) throw new Error(`POST /bots overwrote ${created.id}: ${JSON.stringify(clash)}`);
     const got = await fetch(`${BASE}/api/agents/${created.id}`).then(j);

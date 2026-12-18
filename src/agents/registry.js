@@ -107,11 +107,13 @@ export function toAgent(b) {
 
 // Agents first, then bots (by id, or by name case-insensitively); never null —
 // falls back to the chief of staff.
+// own keys only: a name like "constructor" or "__proto__" must not resolve to Object.prototype
+const own = (o, k) => (Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined);
 export function findAgent(id) {
   const { agents, bots } = loadAgents();
   const key = String(id ?? "").normalize("NFC");
   const lower = key.toLowerCase();
-  const hit = agents[key] ||
+  const hit = own(agents, key) ||
     bots.find(b => b.id === key) || bots.find(b => b.name === key) ||
     bots.find(b => String(b.name || "").normalize("NFC").toLowerCase() === lower);
   return toAgent(hit || agents["grok-main"] || Object.values(agents)[0]);
@@ -122,6 +124,6 @@ export function getAgent(id) {
   const { agents, bots } = loadAgents();
   const key = String(id ?? "").normalize("NFC");
   const lower = key.toLowerCase();
-  const hit = agents[key] || bots.find(b => b.id === key) || bots.find(b => String(b.name || "").normalize("NFC").toLowerCase() === lower);
+  const hit = own(agents, key) || bots.find(b => b.id === key) || bots.find(b => String(b.name || "").normalize("NFC").toLowerCase() === lower);
   return hit ? toAgent(hit) : null;
 }

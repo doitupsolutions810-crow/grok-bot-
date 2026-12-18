@@ -520,3 +520,30 @@ test("A12: a model timeout is a 504 with a retry message, not an opaque 500 'int
   assert.equal(other.status, 500);
   assert.equal(other.body.error, "internal error");
 });
+
+// ---- round A13 ----
+test("A13: triggers may not clash with core agents or other agents on create or PATCH", async () => {
+  const core = roster().agents.find(a => a.trigger);
+  if (core) {
+    const r = await call("POST", "/agents", { name: "A13 clash core", job: "x", trigger: core.trigger.toUpperCase() });
+    assert.equal(r.status, 409, JSON.stringify(r.body));
+  }
+  const a = await call("POST", "/agents", { name: "A13 first", job: "x", trigger: "@a13first" });
+  const b = await call("POST", "/agents", { name: "A13 second", job: "x", trigger: "@a13second" });
+  assert.equal(a.status, 201); assert.equal(b.status, 201);
+  assert.equal((await call("PATCH", `/agents/${b.body.id}`, { trigger: "@A13FIRST" })).status, 409);
+  assert.equal((await call("PATCH", `/agents/${b.body.id}`, { trigger: "@a13second" })).status, 200);
+  if (core) assert.equal((await call("PATCH", `/agents/${b.body.id}`, { trigger: core.trigger })).status, 409);
+});
+
+test("A13: prototype-ish names and wrong field types are handled, never a 500", async () => {
+  for (const name of ["__proto__", "constructor", "toString", "hasOwnProperty"]) {
+    const r = await call("POST", "/agents", { name, job: "x" });
+    assert.ok([201, 409].includes(r.status), `${name}: ${r.status} ${JSON.stringify(r.body)}`);
+    if (r.status === 201) assert.equal(registry.getAgent(name)?.id, r.body.id);
+  }
+  for (const bad of [{ name: "A13 t", job: 5 }, { name: "A13 t", job: "x", tools: "shell" }, { name: "A13 t", job: "x", tools: [{}] }, { name: ["a"], job: "x" }, { name: "A13 t", job: "x", review: "yes" }, { name: "A13 t", job: "x", model: 7 }, { name: "A13 t", job: "x", env: [] }, { name: "A13 t", job: "x", mcp: "x" }]) {
+    const r = await call("POST", "/agents", bad);
+    assert.equal(r.status, 400, `${JSON.stringify(bad)} -> ${r.status} ${JSON.stringify(r.body)}`);
+  }
+});

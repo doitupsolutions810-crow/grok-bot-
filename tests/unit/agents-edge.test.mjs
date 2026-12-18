@@ -901,3 +901,19 @@ test("A23: roster writes leave no temp files and stay valid JSON; oversize body 
   assert.equal(r.status, 413);
   assert.ok(!roster().bots.some(b => b.name === "Huge"));
 });
+
+// ---- round A24 ----
+test("A24: UI run timeline and runs list escape agent names / event fields (stored XSS)", async () => {
+  const html = readFileSync(new URL("../../public/index.html", import.meta.url), "utf8");
+  const evil = `<img src=x onerror=alert(1)>"'`;
+  const esc = eval(html.match(/const esc = (v => [^\n]+)\n/)[1]);
+  const body = html.match(/async function openRun\(id\) \{([\s\S]*?)\n\}\n/)[1];
+  const els = {}; const $ = id => (els[id] ||= { style: {}, innerHTML: "" });
+  const api = async () => ({ events: [{ kind: evil, ts: evil, agent: evil, args: { a: evil } }] });
+  const KIND_LABEL = {};
+  await new Function("$", "api", "esc", "KIND_LABEL", "id", `return (async()=>{${body}})()`)($, api, esc, KIND_LABEL, evil);
+  assert.ok(!/<img/i.test(els.runDetail.innerHTML), els.runDetail.innerHTML);
+  const list = html.match(/\$\("runsList"\)\.innerHTML = runs\.length \? runs\.map\(r => `([\s\S]*?)`\)/)[1];
+  assert.ok(!/\$\{r\.(runId|started)\}/.test(list), "runs list interpolates unescaped fields");
+  assert.ok(!/onclick="openRun\('\$/.test(list), "inline JS string with run id");
+});

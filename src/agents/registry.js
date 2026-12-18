@@ -105,7 +105,7 @@ export function findAgent(id) {
   const { agents, bots } = loadAgents();
   const key = String(id ?? "");
   const lower = key.toLowerCase();
-  const hit = agents[key] ||
+  const hit = (Object.hasOwn(agents, key) ? agents[key] : null) ||
     bots.find(b => b.id === key || b.name === key) ||
     bots.find(b => String(b.name || "").toLowerCase() === lower);
   return toAgent(hit || agents["grok-main"] || Object.values(agents)[0]);
@@ -116,6 +116,6 @@ export function getAgent(id) {
   const { agents, bots } = loadAgents();
   const key = String(id ?? "");
   const lower = key.toLowerCase();
-  const hit = agents[key] || bots.find(b => b.id === key || String(b.name || "").toLowerCase() === lower);
+  const hit = (Object.hasOwn(agents, key) ? agents[key] : null) || bots.find(b => b.id === key || String(b.name || "").toLowerCase() === lower);
   return hit ? toAgent(hit) : null;
 }

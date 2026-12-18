@@ -40,6 +40,17 @@ export function ragPath(p) {
 // deep rounds come from the request body: clamp so one call can't loop for hours
 export const clampRounds = r => (r == null || r === "" ? undefined : Math.min(Math.max(1, Math.floor(Number(r)) || 1), 10));
 
+// Round 62 (the council's pick in CI 50242579492: "unexpected input in the /api/chat endpoint"). Before this,
+// a mistyped mode silently ran plain chat, a 2 MB message went to the model, and a non-string agentId was
+// coerced. Each now gets a clear 4xx. (Odd sessions stay accepted and coerced: round 3's contract.)
+export const CHAT_MODES = ["chat", "squad", "heavy", "deep", "think", "deepsearch"];
+export function chatInputError({ agentId, message, session, mode }, max = Number(process.env.CHAT_MAX_CHARS) || 32_000) {
+  if (typeof agentId !== "string" || !agentId.trim() || agentId.length > 100) return [400, "agentId must be a short string"];
+  if (typeof mode !== "string" || !CHAT_MODES.includes(mode)) return [400, `mode must be one of: ${CHAT_MODES.join(", ")}`];
+  if (message.length > max) return [413, `message is ${message.length} characters; the limit is ${max} (CHAT_MAX_CHARS)`];
+  return null;
+}
+
 export function makeRouter({ tools, docker }) {
   const r = Router();
   const { agents } = loadAgents();
@@ -137,6 +148,8 @@ export function makeRouter({ tools, docker }) {
   r.post("/chat", async (req, res) => {
     const { agentId = "grok-main", message, session = "default", mode = "chat", rounds, firstAnswer } = req.body || {};
     if (typeof message !== "string" || !message.trim()) return res.status(400).json({ error: "message required" });
+    const bad = chatInputError({ agentId, message, session, mode });
+    if (bad) return res.status(bad[0]).json({ error: bad[1] });
     const agent = agentId === "team" ? dispatch(message) : find(agentId);
     const ctx = buildContext(session, message);
 
@@ -167,6 +180,8 @@ export function makeRouter({ tools, docker }) {
   r.post("/chat/stream", async (req, res) => {
     const { agentId = "grok-main", message, session = "default", mode = "chat", rounds, firstAnswer } = req.body || {};
     if (typeof message !== "string" || !message.trim()) return res.status(400).json({ error: "message required" });
+    const bad = chatInputError({ agentId, message, session, mode });
+    if (bad) return res.status(bad[0]).json({ error: bad[1] });
     const agent = agentId === "team" ? dispatch(message) : find(agentId);
     const ctx = buildContext(session, message);
     sseStart(res);

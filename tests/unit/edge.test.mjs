@@ -2711,3 +2711,34 @@ test("eureka board: grounding echoes and 'most critical edge case' rankings are 
   ]) assert.equal(D.isFinding(t), false, t);
   assert.equal(D.isFinding("POST /api/agents with a wrong Bearer token returns 401 and the agent is not created."), true);
 });
+
+// ================= round 62: CI 50242579492 =================
+test("registry: prototype names (constructor, __proto__, toString) are not agents", async () => {
+  const R = await import("../../src/agents/registry.js");
+  for (const k of ["constructor", "__proto__", "toString", "hasOwnProperty"]) {
+    assert.equal(R.getAgent(k), null, k);
+    assert.equal(R.findAgent(k).id, "grok-main", k);
+  }
+});
+
+test("chat input: unknown modes, odd agentIds and oversize messages get clear 4xx", async () => {
+  const { chatInputError, CHAT_MODES } = await import("../../src/router.js");
+  const ok = { agentId: "grok-main", message: "hi", session: "default", mode: "chat" };
+  assert.equal(chatInputError(ok), null);
+  for (const m of CHAT_MODES) assert.equal(chatInputError({ ...ok, mode: m }), null, m);
+  assert.equal(chatInputError({ ...ok, session: { a: 1 } }), null);   // still coerced, as round 3 requires
+  assert.equal(chatInputError({ ...ok, mode: "Deep" })[0], 400);
+  assert.equal(chatInputError({ ...ok, mode: ["chat"] })[0], 400);
+  assert.equal(chatInputError({ ...ok, agentId: 42 })[0], 400);
+  assert.equal(chatInputError({ ...ok, agentId: ["grok-main"] })[0], 400);
+  const big = chatInputError({ ...ok, message: "x".repeat(101) }, 100);
+  assert.equal(big[0], 413); assert.match(big[1], /limit is 100/);
+});
+
+test("eureka board: 'I will propose a plan' and 'the team has established a clear mission' are not findings", async () => {
+  const D = await import("../../src/agents/dialogue.js");
+  for (const t of [
+    "Finally, I will propose a plan to integrate a new feature that allows users to easily invoke skills and tools directly through the API.",
+    "The team has established a clear mission to continue robust testing and fixing the system, while ensuring users can create agents and write custom instructions.",
+  ]) assert.equal(D.isFinding(t), false, t);
+});

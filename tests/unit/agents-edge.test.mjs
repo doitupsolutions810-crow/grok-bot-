@@ -733,3 +733,64 @@ test("A19: env values with newlines are fine as strings but non-string/huge are 
     assert.equal(r.status, 400, JSON.stringify(env) + " " + JSON.stringify(r.body));
   }
 });
+
+// ---- round A20 ----
+test("A20: client-set id/createdAt/updatedAt/core are ignored on create and PATCH", async () => {
+  const r = await call("POST", "/agents", { name: "Clock A20", job: "x", id: "grok-main", createdAt: "1999-01-01T00:00:00Z", updatedAt: "1999", core: true });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  assert.equal(r.body.id, "clock-a20");
+  assert.ok(r.body.agent.createdAt > "2020");
+  assert.equal(r.body.agent.updatedAt, undefined);
+  const p = await call("PATCH", "/agents/clock-a20", { job: "y", id: "grok-main", createdAt: "1999-01-01T00:00:00Z", updatedAt: "1999" });
+  assert.equal(p.status, 200);
+  assert.equal(p.body.id, "clock-a20");
+  assert.equal(p.body.agent.createdAt, r.body.agent.createdAt);
+  assert.ok(p.body.agent.updatedAt > "2020");
+  assert.ok(!roster().agents.some(a => a.id === "grok-main" && a.job === "y"));
+});
+
+test("A20: non-object bodies and odd names are 400 on both create routes and PATCH", async () => {
+  for (const body of [null, [], [{ name: "X" }], 5, "str", true]) {
+    for (const path of ["/agents", "/bots"]) {
+      const r = await call("POST", path, body);
+      assert.equal(r.status, 400, path + " " + JSON.stringify(body));
+    }
+    const p = await call("PATCH", "/agents/clock-a20", body);
+    assert.equal(p.status, 400, "PATCH " + JSON.stringify(body));
+  }
+  for (const name of [123, true, null, {}, ["a"], { toString: 1 }]) {
+    const r = await call("POST", "/agents", { name, job: "x" });
+    assert.equal(r.status, 400, JSON.stringify(name));
+  }
+});
+
+test("A20: wrong content-type or empty body is a 400, never a crash", async () => {
+  for (const [ct, body] of [["text/plain", '{"name":"Ct A20","job":"x"}'], ["application/x-www-form-urlencoded", "name=Ct+A20&job=x"], [undefined, undefined]]) {
+    const r = await fetch(base + "/agents", { method: "POST", headers: ct ? { "content-type": ct } : {}, body });
+    assert.equal(r.status, 400, String(ct));
+  }
+  const r = await fetch(base + "/agents", { method: "POST", headers: { "content-type": "application/json" }, body: "{bad" });
+  assert.ok([400, 500].includes(r.status));
+});
+
+test("A20: __proto__/constructor keys in the body don't pollute or leak into the agent", async () => {
+  const raw = '{"name":"Proto A20","job":"x","__proto__":{"polluted":1},"constructor":{"prototype":{"polluted2":1}}}';
+  const r = await fetch(base + "/agents", { method: "POST", headers: { "content-type": "application/json" }, body: raw });
+  assert.equal(r.status, 201);
+  assert.equal({}.polluted, undefined); assert.equal({}.polluted2, undefined);
+  const b = await r.json();
+  assert.equal(b.agent.polluted, undefined);
+  assert.equal(Object.prototype.hasOwnProperty.call(b.agent, "constructor"), false);
+});
+
+test("A20: case-only rename works, and a deleted agent's name can be reused", async () => {
+  const c = await call("POST", "/agents", { name: "scout a20", job: "x" });
+  assert.equal(c.status, 201);
+  const p = await call("PATCH", `/agents/${c.body.id}`, { name: "Scout A20" });
+  assert.equal(p.status, 200, JSON.stringify(p.body));
+  assert.equal(p.body.agent.name, "Scout A20");
+  assert.equal(p.body.id, c.body.id);
+  assert.equal((await call("DELETE", `/agents/${c.body.id}`)).status, 200);
+  const again = await call("POST", "/agents", { name: "Scout A20", job: "y" });
+  assert.equal(again.status, 201, JSON.stringify(again.body));
+});

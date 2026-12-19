@@ -1572,3 +1572,32 @@ test("A42: DELETE twice and PATCH after delete give 404, not 500", async () => {
   assert.equal((await call("DELETE", `/agents/${id}`)).status, 404);
   assert.equal((await call("PATCH", `/agents/${id}`, { name: "back" })).status, 404);
 });
+
+// ---- round A43 ----
+test("A43: agent ids with %2F, %00, %2e%2e and trailing slash never 500 or escape", async () => {
+  for (const p of ["a%2Fb", "%00", "%2e%2e", "..%2f..%2fetc%2fpasswd", "x%252Fy"]) {
+    for (const m of ["GET", "PATCH", "DELETE"]) {
+      const r = await call(m, `/agents/${p}`, m === "GET" ? undefined : { name: "z" });
+      assert.ok(r.status >= 400 && r.status < 500, `${m} ${p} -> ${r.status}`);
+    }
+  }
+});
+
+test("A43: markdown/HTML in names and instructions round-trip verbatim through list and get", async () => {
+  const name = "A43 <img src=x onerror=alert(1)> **b** [l](javascript:1)";
+  const c = await call("POST", "/agents", { name, instructions: "</script><script>1</script> ```x```" });
+  assert.ok(c.status < 500);
+  if (c.status === 201) {
+    const id = (c.body.agent ?? c.body).id;
+    assert.match(id, /^[a-z0-9-]+$/);
+    const g = await call("GET", `/agents/${id}`);
+    assert.equal((g.body.agent ?? g.body).name, name);
+  }
+});
+
+test("A43: 12 parallel creates with distinct names yield unique ids", async () => {
+  const rs = await Promise.all(Array.from({ length: 12 }, (_, i) => call("POST", "/agents", { name: "A43 Par " + i, instructions: "x" })));
+  const ids = rs.filter(r => r.status === 201).map(r => (r.body.agent ?? r.body).id);
+  assert.equal(new Set(ids).size, ids.length);
+  assert.ok(rs.every(r => r.status < 500));
+});

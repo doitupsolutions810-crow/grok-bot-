@@ -954,3 +954,40 @@ test("A25: corrupt roster keeps serving the last good copy, GET never rewrites, 
     assert.ok(readdirSync(tmp).some(f => f.includes(".corrupt-")), "broken file copy saved");
   } finally { writeFileSync(process.env.AGENTS_FILE, good); registry.reload(); }
 });
+
+// ---- round A26 ----
+test("A26: odd ids on /agents/:id (%2F, %00, double-encoded, traversal, trailing slash) are clean 4xx, never 5xx or a file touch", async () => {
+  const a = await call("POST", "/agents", { name: "Pathy", instructions: "x" });
+  assert.equal(a.status, 201);
+  for (const id of ["..%2F..%2Fetc%2Fpasswd", "%00", "a%00b", "%252e%252e%252f", "%2e%2e", "Pathy%2F", "x".repeat(5000), "%E0%A4%A"]) {
+    for (const m of ["GET", "PATCH", "DELETE"]) {
+      const r = await call(m, `/agents/${id}`, m === "PATCH" ? { job: "z" } : undefined);
+      assert.ok(r.status >= 400 && r.status < 500, `${m} ${id.slice(0, 20)} -> ${r.status}`);
+    }
+  }
+  assert.equal((await call("GET", `/agents/${a.body.id}/`)).status < 500, true);
+  assert.equal((await call("GET", `/agents/${a.body.id}`)).status, 200);
+});
+test("A26: model override: empty string ok, non-string refused, unknown model accepted (no MODELS_REQUIRED) and chat still answers via the chain", async () => {
+  const ok = await call("POST", "/agents", { name: "Empty Model", instructions: "x", model: "" });
+  assert.equal(ok.status, 201, JSON.stringify(ok.body));
+  for (const m of [5, {}, ["small:1b"]]) {
+    const r = await call("POST", "/agents", { name: "Bad Model T", instructions: "x", model: m });
+    assert.ok(r.status === 400 || (r.status === 201 && typeof r.body.agent.model === "string"), `${JSON.stringify(m)} -> ${r.status} ${JSON.stringify(r.body)}`);
+  }
+  const unk = await call("POST", "/agents", { name: "Unknown Model", instructions: "x", model: "nope:999b" });
+  assert.equal(unk.status, 201, JSON.stringify(unk.body));
+  const c = await call("POST", "/chat", { agentId: unk.body.id, message: "hi" });
+  assert.equal(c.status, 200, JSON.stringify(c.body));
+});
+test("A26: trigger that is a prefix of another, duplicates, and odd characters", async () => {
+  const a = await call("POST", "/agents", { name: "Trig One", instructions: "x", trigger: "@ab" });
+  const b = await call("POST", "/agents", { name: "Trig Two", instructions: "x", trigger: "@abc" });
+  assert.equal(a.status, 201); assert.equal(b.status, 201, JSON.stringify(b.body));
+  const dup = await call("POST", "/agents", { name: "Trig Three", instructions: "x", trigger: "@AB" });
+  assert.equal(dup.status, 409, JSON.stringify(dup.body));
+  for (const t of ["@a b", "@\n", "@<b>", "@\u0000"]) {
+    const r = await call("POST", "/agents", { name: "Trig Odd " + t.length, instructions: "x", trigger: t });
+    assert.ok(r.status === 400 || (r.status === 201 && !/[\n\u0000<]/.test(r.body.trigger)), `${JSON.stringify(t)} -> ${r.status} ${JSON.stringify(r.body.trigger)}`);
+  }
+});

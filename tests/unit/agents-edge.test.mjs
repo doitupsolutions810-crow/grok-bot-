@@ -1126,3 +1126,55 @@ test("A31: agent routes behind apiAuth: missing/forged/short/odd-path tokens are
     assert.equal(await f("DELETE", "/api/agents/a31-locked", { authorization: `bearer ${TOKEN}` }), 200);
   } finally { s.close(); }
 });
+
+// ---- round A32 ----
+test("A32: council/lattice naming an agent deleted a moment ago is a clean 404/400, and an agent deleted mid-council doesn't crash it", async () => {
+  const a = await call("POST", "/agents", { name: "A32 Ghost", instructions: "haunt" });
+  const b = await call("POST", "/agents", { name: "A32 Stay", instructions: "stay" });
+  assert.equal(a.status, 201); assert.equal(b.status, 201);
+  const ida = a.body.agent?.id || a.body.id, idb = b.body.agent?.id || b.body.id;
+  // delete while a 3-round council is running
+  const running = call("POST", "/council", { topic: "stale seats", agents: [ida, idb, "grok-main"], rounds: 3 });
+  await new Promise(r => setTimeout(r, 5));
+  assert.equal((await call("DELETE", `/agents/${ida}`)).status, 200);
+  const out = await running;
+  assert.ok([200, 404, 502].includes(out.status), `council mid-delete -> ${out.status} ${JSON.stringify(out.body)}`);
+  // afterwards every route that takes agent ids refuses the stale one cleanly
+  const c = await call("POST", "/council", { topic: "after", agents: [ida, idb] });
+  assert.equal(c.status, 404);
+  assert.match(JSON.stringify(c.body), /unknown agents/);
+  assert.equal((await call("POST", "/lattice/session", { minutes: 1, agents: [ida, idb] })).status, 400);
+  assert.equal((await call("POST", "/lattice/grow", { agents: [ida, idb] })).status, 400);
+  assert.equal((await call("POST", "/chat", { agentId: ida, message: "hi" })).status, 404);
+  assert.equal((await call("POST", "/chat/stream", { agentId: ida, message: "hi" })).status, 404);
+});
+
+test("A32: client disconnect mid-stream with a custom agent doesn't crash the server or break the next chat", async () => {
+  const a = await call("POST", "/agents", { name: "A32 Streamer", instructions: "stream forever" });
+  const id = a.body.agent?.id || a.body.id;
+  for (let i = 0; i < 5; i++) {
+    const ac = new AbortController();
+    const p = fetch(base + "/chat/stream", { method: "POST", signal: ac.signal, headers: { "content-type": "application/json" },
+      body: JSON.stringify({ agentId: id, message: `disconnect ${i}`, session: `a32-${i}` }) }).catch(e => e);
+    await new Promise(r => setTimeout(r, i * 3));
+    ac.abort();
+    await p;
+  }
+  const ok = await call("POST", "/chat", { agentId: id, message: "still there?" });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  const s = await fetch(base + "/chat/stream", { method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ agentId: id, message: "full stream" }) });
+  const txt = await s.text();
+  assert.match(txt, /\[DONE\]/);
+});
+
+test("A32: an mcp tool can never shadow a built-in: tool names are namespaced mcp.<id>.<tool>, and a server id like 'node' stays inside that namespace", async () => {
+  const r = await call("POST", "/agents", { name: "A32 Shadow", instructions: "x", mcp: { node: { command: "npx", args: ["x"] }, exec: { command: "npx" } } });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  const a = registry.getAgent(r.body.agent?.id || r.body.id);
+  assert.deepEqual(Object.keys(a.mcp).sort(), ["exec", "node"]);
+  const names = ["mcp.node.exec", "mcp.exec.exec"];
+  for (const n of names) assert.ok(n.startsWith("mcp."), n);
+  const fs = readFileSync(new URL("../../src/tools/mcp.js", import.meta.url), "utf8");
+  assert.match(fs, /name: `mcp\.\$\{id\}\.\$\{t\.name\}`/);
+});

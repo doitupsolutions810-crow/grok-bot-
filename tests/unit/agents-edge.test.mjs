@@ -1090,3 +1090,39 @@ test("A30: huge user message and odd hand-edited systemPrompt values keep the cu
     assert.ok(!/[\u0000\u0007]/.test(s), "control chars stored");
   } else assert.equal(r.status, 400);
 });
+
+// ---- round A31 ----
+test("A31: agent routes behind apiAuth: missing/forged/short/odd-path tokens are 401, valid bearer or query token works, nothing is created on refusal", async () => {
+  const { apiAuth } = await import("../../src/middleware/api-auth.js");
+  const { makeRouter } = await import("../../src/router.js");
+  const TOKEN = "t".repeat(24);
+  const app = express();
+  app.use(express.json());
+  app.use("/api", apiAuth({ token: TOKEN, extra: t => t === "session-ok" }));
+  app.use("/api", makeRouter({ tools: [], docker: { listContainers: async () => [] } }));
+  app.use((err, req, res, next) => res.status(err.status || 500).json({ errors: [err.message] }));
+  const s = app.listen(0); const b = `http://127.0.0.1:${s.address().port}`;
+  const f = (method, path, headers = {}, body) => fetch(b + path, { method, headers: { "content-type": "application/json", ...headers }, body: body && JSON.stringify(body) }).then(r => r.status);
+  try {
+    const before = roster().bots.length;
+    const nm = { name: "A31 Locked", instructions: "x" };
+    const bad = [{}, { authorization: "Bearer forged" }, { authorization: "Bearer " }, { authorization: `Bearer ${TOKEN.slice(0, -1)}` },
+      { authorization: `Bearer ${TOKEN}x` }, { authorization: `Basic ${TOKEN}` }, { authorization: TOKEN }];
+    for (const h of bad) {
+      for (const [m, p, body] of [["POST", "/api/agents", nm], ["POST", "/api/bots", nm], ["PATCH", "/api/agents/coder", { name: "pwn" }], ["DELETE", "/api/agents/coder"], ["GET", "/api/agents"]]) {
+        assert.equal(await f(m, p, h, body), 401, `${m} ${p} with ${JSON.stringify(h)}`);
+      }
+    }
+    // path tricks must not slip past the open-list (/status, /health)
+    for (const p of ["/api/health/../agents", "/api/health/../agents", "/api//agents", "/api/agents/", "/api/AGENTS", "/api/agents?x=/status", "/api/agents%2F..%2Fstatus"]) {
+      const st = await f("POST", p, {}, nm);
+      assert.ok(st === 401 || st === 404, `${p} -> ${st}`);
+    }
+    assert.equal(roster().bots.length, before, "an unauthorised request changed the roster");
+    assert.equal(await f("GET", "/api/health"), 200);
+    assert.equal(await f("POST", "/api/agents", { authorization: `Bearer ${TOKEN}` }, nm), 201);
+    assert.equal(await f("POST", "/api/agents?token=" + TOKEN, {}, { name: "A31 Query", instructions: "x" }), 201);
+    assert.equal(await f("POST", "/api/agents", { authorization: "Bearer session-ok" }, { name: "A31 Session", instructions: "x" }), 201);
+    assert.equal(await f("DELETE", "/api/agents/a31-locked", { authorization: `bearer ${TOKEN}` }), 200);
+  } finally { s.close(); }
+});

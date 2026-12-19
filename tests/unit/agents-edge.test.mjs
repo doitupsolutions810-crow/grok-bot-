@@ -1601,3 +1601,34 @@ test("A43: 12 parallel creates with distinct names yield unique ids", async () =
   assert.equal(new Set(ids).size, ids.length);
   assert.ok(rs.every(r => r.status < 500));
 });
+
+// ---- round A45 ----
+test("A45: a multi-MB body on agent routes is refused 4xx, never 500, and creates nothing", async () => {
+  const before = (await call("GET", "/agents")).body.bots.length;
+  const r = await call("POST", "/agents", { name: "A45 Huge", instructions: "x".repeat(6 * 1024 * 1024) });
+  assert.ok(r.status >= 400 && r.status < 500, "status " + r.status);
+  assert.equal((await call("GET", "/agents")).body.bots.length, before);
+});
+
+test("A45: NUL and control bytes in instructions never 500 and never corrupt the roster", async () => {
+  const c = await call("POST", "/agents", { name: "A45 Ctl", instructions: "a\u0000b\u0007c\u001bd" });
+  assert.ok(c.status < 500);
+  const l = await call("GET", "/agents");
+  assert.equal(l.status, 200);
+  assert.doesNotThrow(() => JSON.parse(readFileSync(process.env.AGENTS_FILE, "utf-8")));
+});
+
+test("A45: a stale tmp file from a crashed writer does not block the next save", async () => {
+  writeFileSync(process.env.AGENTS_FILE + ".tmp-" + process.pid, "{half");
+  const c = await call("POST", "/agents", { name: "A45 After Stale", instructions: "x" });
+  assert.equal(c.status, 201);
+  assert.doesNotThrow(() => JSON.parse(readFileSync(process.env.AGENTS_FILE, "utf-8")));
+});
+
+test("A45: racing creates never exceed MAX_AGENTS", async () => {
+  const rs = await Promise.all(Array.from({ length: 40 }, (_, i) => call("POST", "/agents", { name: "A45 Race " + i, instructions: "x" })));
+  assert.ok(rs.every(r => r.status < 500));
+  const cap = (await call("GET", "/agents")).body.limits?.maxAgents;
+  const n = (await call("GET", "/agents")).body.bots.length;
+  if (cap) assert.ok(n <= cap, `${n} > ${cap}`);
+});

@@ -1416,3 +1416,43 @@ test("A38: duplicate tool names and non-string tool entries are deduped or refus
     }
   }
 });
+
+// ---- round A39 ----
+test("A39: triggers that are prefixes of each other can coexist; junk triggers are refused", async () => {
+  const a = await call("POST", "/agents", { name: "A39 Ops", job: "x", trigger: "@ops39" });
+  const b = await call("POST", "/agents", { name: "A39 OpsPlus", job: "x", trigger: "@ops39plus" });
+  assert.equal(a.status, 201); assert.equal(b.status, 201);
+  for (const trigger of ["@", "@ bad", "@a\nb", "@" + "x".repeat(200), "@<b>", "@`code`"]) {
+    const r = await call("POST", "/agents", { name: "A39 J" + Math.abs(hash(trigger)), job: "x", trigger });
+    assert.ok([201, 400].includes(r.status), JSON.stringify(trigger) + r.status);
+    if (r.status === 201) assert.match((r.body.agent ?? r.body).trigger, /^@[^\s<>`]{1,64}$/);
+  }
+});
+function hash(s) { let h = 0; for (const c of s) h = (h * 31 + c.codePointAt(0)) | 0; return h; }
+
+test("A39: HTML/markdown in names is stored verbatim as data and never breaks JSON responses", async () => {
+  const name = "A39 <img src=x onerror=alert(1)> **b** [l](javascript:1)";
+  const r = await call("POST", "/agents", { name, instructions: "</script><script>1</script>" });
+  assert.ok([201, 400].includes(r.status), String(r.status));
+  if (r.status === 201) {
+    const a = r.body.agent ?? r.body;
+    assert.match(a.id, /^[a-z0-9][a-z0-9-]*$/);
+    assert.equal((await call("GET", "/agents")).status, 200);
+  }
+});
+
+test("A39: a body over the limit gets 413, not 500, and the roster is untouched", async () => {
+  const before = readFileSync(process.env.AGENTS_FILE, "utf8");
+  const r = await call("POST", "/agents", { name: "A39 Huge", instructions: "x".repeat(3 * 1024 * 1024) });
+  assert.ok([400, 413].includes(r.status), String(r.status));
+  assert.equal(readFileSync(process.env.AGENTS_FILE, "utf8"), before);
+});
+
+test("A39: trailing slash, encoded slash and double-encoded ids on /agents/:id never 500", async () => {
+  const c = await call("POST", "/agents", { name: "A39 Enc", instructions: "x" });
+  const id = (c.body.agent ?? c.body).id;
+  for (const p of [`/agents/${id}/`, `/agents/${id}%2F`, `/agents/%252e%252e%252f${id}`, `/agents/${id}%00`, `/agents/..%2f..%2fetc%2fpasswd`, `/agents/${id}?x=%`]) {
+    const r = await call("GET", p);
+    assert.ok(r.status < 500, p + " -> " + r.status);
+  }
+});

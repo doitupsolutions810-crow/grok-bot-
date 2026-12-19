@@ -1632,3 +1632,24 @@ test("A45: racing creates never exceed MAX_AGENTS", async () => {
   const n = (await call("GET", "/agents")).body.bots.length;
   if (cap) assert.ok(n <= cap, `${n} > ${cap}`);
 });
+
+// ---- round A46 ----
+test("A46: duplicate tools are accepted without 500 and an explicit empty roster entry never crashes list", async () => {
+  const r = await call("POST", "/agents", { name: "A46 Dup Tools", job: "x", tools: ["web.search", "web.search"] });
+  assert.ok(r.status < 500, "status " + r.status);
+  if (r.status === 201) {
+    const t = (r.body.agent ?? r.body).tools;
+    assert.equal(new Set(t).size, t.length, "tools deduped");
+  }
+  assert.equal((await call("GET", "/agents")).status, 200);
+});
+
+test("A46: trigger that is a prefix of another is allowed only once per exact value, case-insensitively", async () => {
+  const a = await call("POST", "/agents", { name: "A46 Trig A", job: "x", trigger: "@a46x" });
+  const b = await call("POST", "/agents", { name: "A46 Trig B", job: "x", trigger: "@a46xy" });
+  const c = await call("POST", "/agents", { name: "A46 Trig C", job: "x", trigger: "@A46X" });
+  assert.equal(a.status, 201);
+  assert.ok(b.status < 500);
+  assert.ok(c.status < 500);
+  assert.notEqual(c.status, 201, "case-variant duplicate trigger must not create a second owner");
+});

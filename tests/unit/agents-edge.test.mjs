@@ -1066,3 +1066,27 @@ test("A29: a custom agent is only offered the tools it was granted (plus the alw
   assert.equal((await call("PATCH", `/agents/${r.body.id}`, { tools: ["web.fetch", "rm -rf"] })).status, 400);
   assert.equal((await call("PATCH", `/agents/${r.body.id}`, { tools: "terminal" })).status, 400);
 });
+
+// ---- round A30 ----
+test("A30: huge user message and odd hand-edited systemPrompt values keep the custom instructions first and never crash", async () => {
+  const sys = () => seen.at(-1).messages.find(m => m.role === "system")?.content || "";
+  const msgs = () => seen.at(-1).messages;
+  // 600 KB user message: system block with the custom instructions still leads
+  seen.length = 0;
+  await runtime.runAgent({ id: "a30a", name: "a30a", systemPrompt: "CUSTOM-INSTR-A30", tools: [] }, "q ".repeat(300000), []);
+  assert.equal(msgs()[0].role, "system");
+  assert.ok(sys().includes("CUSTOM-INSTR-A30"), "custom instructions lost");
+  // systemPrompt that is an object / number / null must not render "[object Object]"
+  for (const sp of [{ a: 1 }, ["x"], 42, null, undefined, ""]) {
+    seen.length = 0;
+    await runtime.runAgent({ id: "a30b", name: "a30b", systemPrompt: sp, tools: [] }, "hi", []);
+    assert.ok(!sys().includes("[object Object]"), `systemPrompt ${JSON.stringify(sp)} rendered as [object Object]`);
+    assert.ok(sys().length > 0, `empty system for ${JSON.stringify(sp)}`);
+  }
+  // NUL and control chars in instructions via the API are refused or stripped, never stored raw
+  const r = await call("POST", "/agents", { name: "A30 Ctl", instructions: "line\u0000one\u0007" });
+  if (r.status === 201) {
+    const s = roster().bots.find(b => b.id === r.body.id).systemPrompt;
+    assert.ok(!/[\u0000\u0007]/.test(s), "control chars stored");
+  } else assert.equal(r.status, 400);
+});

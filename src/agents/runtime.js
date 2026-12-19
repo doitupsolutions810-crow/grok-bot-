@@ -149,7 +149,7 @@ export async function runAgent(agent, userMessage, tools, opts = {}) {
   };
   const messages = resume || [
     // every agent gets the plain-English team style + the newest team discoveries
-    { role: "system", content: [agent.systemPrompt || "You are a helpful AI teammate.", safeTeamContext(), safeMind(opts.agentName || agent.id)].filter(Boolean).join("\n\n") },
+    { role: "system", content: [(typeof agent.systemPrompt === "string" && agent.systemPrompt.trim() ? agent.systemPrompt : "You are a helpful AI teammate."), safeTeamContext(), safeMind(opts.agentName || agent.id)].filter(Boolean).join("\n\n") },
     { role: "user", content: String(userMessage ?? "") }
   ];
   // tools: ["*"] grants the full live toolset
@@ -166,7 +166,7 @@ export async function runAgent(agent, userMessage, tools, opts = {}) {
 
   // the Lattice follows every agent: what it was asked, what it thinks, what it does
   if (!resume) lattice.record("prompt", { agent: ctx.agent, runId: opts.runId, text: String(userMessage ?? ""),
-    data: { system: String(agent.systemPrompt || "").slice(0, 300), tools: offered.map(t => t.name), granted: available.length } });
+    data: { system: (typeof agent.systemPrompt === "string" ? agent.systemPrompt : "").slice(0, 300), tools: offered.map(t => t.name), granted: available.length } });
 
   let nudged = false;
   for (let step = 0; step < maxSteps; step++) {

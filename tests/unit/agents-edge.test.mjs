@@ -1222,3 +1222,47 @@ test("A33: names with markdown / quotes are escaped in the system role line and 
   assert.ok(sys.includes("stay"));
   assert.equal((sys.match(/Custom instructions/g) || []).length, 1);
 });
+
+// ---- round A34 ----
+test("A34: model override that doesn't exist / empty / non-string is refused or falls back, never reaches the roster as junk", async () => {
+  const bad = await call("POST", "/agents", { name: "A34 Model Bad", instructions: "x", model: "no-such-model:999b" });
+  assert.ok([201, 400].includes(bad.status));
+  if (bad.status === 201) {
+    seen.length = 0;
+    const r = await runtime.runAgent(registry.getAgent(bad.body.agent?.id || bad.body.id), "hi", []);
+    assert.ok(r, "run resolved");
+  }
+  const empty = await call("POST", "/agents", { name: "A34 Model Empty", instructions: "x", model: "" });
+  assert.equal(empty.status, 201, JSON.stringify(empty.body));
+  for (const model of [123, {}, [], true]) {
+    const r = await call("POST", "/agents", { name: "A34 Model T" + JSON.stringify(model).length + typeof model, instructions: "x", model });
+    assert.equal(r.status, 400, JSON.stringify(model));
+  }
+  const p = await call("PATCH", "/agents/" + (empty.body.agent?.id || empty.body.id), { model: null });
+  assert.ok([200, 400].includes(p.status), String(p.status));
+});
+
+test("A34: encoded / traversal / trailing-slash ids on /agents/:id never touch the roster or the filesystem", async () => {
+  const before = readFileSync(process.env.AGENTS_FILE, "utf8");
+  for (const id of ["%2F", "..%2F..%2Fetc%2Fpasswd", "%00", "%252e%252e", "..", "a%2Fb", "%E0%A4%A", "x".repeat(5000)]) {
+    for (const m of ["GET", "PATCH", "DELETE"]) {
+      const r = await call(m, "/agents/" + id, m === "PATCH" ? { job: "pwn" } : undefined);
+      assert.ok([400, 404, 405].includes(r.status), `${m} ${id.slice(0, 20)} -> ${r.status}`);
+    }
+  }
+  assert.equal(readFileSync(process.env.AGENTS_FILE, "utf8"), before);
+  const mk = await call("POST", "/agents", { name: "A34 Slash", instructions: "x" });
+  const id = mk.body.agent?.id || mk.body.id;
+  const t = await call("PATCH", "/agents/" + id + "/", { job: "trail" });
+  assert.ok([200, 404].includes(t.status), String(t.status));
+  const up = await call("PATCH", "/agents/" + id.toUpperCase(), { job: "case" });
+  assert.ok([200, 404].includes(up.status), String(up.status));
+});
+
+test("A34: roster write is atomic — no temp file left behind and the file is always valid JSON after many writes", async () => {
+  const { readdirSync } = await import("node:fs");
+  await Promise.all(Array.from({ length: 10 }, (_, i) => call("POST", "/agents", { name: "A34 Atomic " + i, instructions: "x" })));
+  JSON.parse(readFileSync(process.env.AGENTS_FILE, "utf8"));
+  const stray = readdirSync(tmp).filter(f => /agents\.json\.tmp|\.tmp(-\d+)?$/.test(f));
+  assert.deepEqual(stray, []);
+});

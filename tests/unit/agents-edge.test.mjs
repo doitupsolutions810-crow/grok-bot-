@@ -1040,3 +1040,29 @@ test("A28: env keys with '=', NUL, newline, lowercase/duplicate-case, huge value
   const dup = await mk({ mcp: { servers: [{ id: "s1", command: "node" }, { id: "s1", command: "node" }] } });
   assert.equal(dup.status, 400, `dup mcp ids -> ${dup.status} ${JSON.stringify(dup.body)}`);
 });
+
+// ---- round A29 ----
+test("A29: a custom agent is only offered the tools it was granted (plus the always-on set); '*' and prefixes behave", async () => {
+  const mkTool = name => ({ name, description: name, parameters: { type: "object", properties: {} }, run: async () => ({ ok: true }) });
+  const all = ["web.fetch", "web.search", "x.post", "github", "terminal", "team.say", "mcp.filesystem", "mcp.git", "webhook.send", "imagegen"].map(mkTool);
+  const offered = async agent => { seen.length = 0; await runtime.runAgent(agent, "use every tool you have: web fetch search post github filesystem git image", all); return (seen[0].tools || []).map(t => t.function?.name || t.name); };
+  const allowedOnly = (got, ok) => got.filter(n => !ok.includes(n));
+  const always = [...runtime._always];
+  // exact grant
+  let got = await offered({ id: "a29a", name: "a29a", systemPrompt: "x", tools: ["web.fetch"] });
+  assert.deepEqual(allowedOnly(got, ["web.fetch", ...always]), [], `exact grant leaked ${got}`);
+  // family prefix grants mcp.* but not webhook.* for "web"-like names, and never x.post
+  got = await offered({ id: "a29b", name: "a29b", systemPrompt: "x", tools: ["mcp"] });
+  assert.deepEqual(allowedOnly(got, ["mcp.filesystem", "mcp.git", ...always]), [], `prefix grant leaked ${got}`);
+  got = await offered({ id: "a29c", name: "a29c", systemPrompt: "x", tools: ["web"] });
+  assert.ok(!got.includes("webhook.send") && !got.includes("x.post"), `"web" must not match webhook.send: ${got}`);
+  // a hand-edited roster with tools as a string must not substring-match tool names
+  got = await offered({ id: "a29d", name: "a29d", systemPrompt: "x", tools: "web.fetch,x.post,github" });
+  assert.deepEqual(allowedOnly(got, always), [], `string tools leaked ${got}`);
+  // via the API: tools can't contain unknown names, and a created agent's stored tools are exactly what was granted
+  const r = await call("POST", "/agents", { name: "A29 Narrow", instructions: "x", tools: ["web.fetch", "web.fetch"] });
+  assert.equal(r.status, 201);
+  assert.deepEqual(roster().bots.find(b => b.id === r.body.id).tools, ["web.fetch"]);
+  assert.equal((await call("PATCH", `/agents/${r.body.id}`, { tools: ["web.fetch", "rm -rf"] })).status, 400);
+  assert.equal((await call("PATCH", `/agents/${r.body.id}`, { tools: "terminal" })).status, 400);
+});

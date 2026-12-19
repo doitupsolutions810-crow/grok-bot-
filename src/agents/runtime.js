@@ -154,9 +154,11 @@ export async function runAgent(agent, userMessage, tools, opts = {}) {
   ];
   // tools: ["*"] grants the full live toolset
   // the team channel and skill playbooks are every agent's birthright, whatever its whitelist
-  const available = agent.tools?.includes("*")
+  // a grant list that is not an array (hand-edited roster: "web.fetch,x.post") must not substring-match tool names
+  const granted = Array.isArray(agent.tools) ? agent.tools : [];
+  const available = granted.includes("*")
     ? tools
-    : tools.filter(t => ALWAYS.has(t.name) || agent.tools?.includes(t.name) || agent.tools?.includes(t.name.split(".")[0]));
+    : tools.filter(t => ALWAYS.has(t.name) || granted.includes(t.name) || granted.includes(t.name.split(".")[0]));
 
   // offer a small model only the tools that fit this request (all granted tools stay executable)
   const lastUser = [...messages].reverse().find(m => m.role === "user")?.content;

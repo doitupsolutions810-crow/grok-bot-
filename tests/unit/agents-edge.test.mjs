@@ -1498,3 +1498,34 @@ test("A40: non-string / array / object model values are refused, not stored", as
     assert.ok(r.status === 400 || (r.status === 201 && typeof (r.body.agent ?? r.body).model === "string"), JSON.stringify(model) + " -> " + r.status);
   }
 });
+
+// ---- round A41 ----
+test("A41: whitespace-only / NUL-laced instructions and names never 500 and never store NUL", async () => {
+  for (const [name, instructions] of [["A41 WS", "   \n\t "], ["A41 Nul\u0000x", "ok"], ["A41 Ins", "a\u0000b"]]) {
+    const r = await call("POST", "/agents", { name, instructions });
+    assert.ok(r.status < 500, name + " -> " + r.status);
+    if (r.status === 201) {
+      const a = r.body.agent ?? r.body;
+      assert.ok(!/\u0000/.test(JSON.stringify(a)), "NUL stored");
+    }
+  }
+});
+
+test("A41: PATCH with empty body or only unknown keys never 500s and keeps the agent", async () => {
+  const c = await call("POST", "/agents", { name: "A41 Patch", instructions: "keep" });
+  const id = (c.body.agent ?? c.body).id;
+  for (const body of [{}, { bogus: 1 }, { __proto__: { x: 1 } }]) {
+    const r = await call("PATCH", `/agents/${id}`, body);
+    assert.ok(r.status < 500, JSON.stringify(body) + " -> " + r.status);
+  }
+  const g = await call("GET", `/agents/${id}`);
+  assert.equal(g.status, 200);
+});
+
+test("A41: 100KB env value and 500 env keys never 500", async () => {
+  const big = await call("POST", "/agents", { name: "A41 BigEnv", instructions: "x", env: { FOO: "v".repeat(100000) } });
+  assert.ok(big.status < 500, String(big.status));
+  const env = {}; for (let i = 0; i < 500; i++) env["K" + i] = "v";
+  const many = await call("POST", "/agents", { name: "A41 ManyEnv", instructions: "x", env });
+  assert.ok(many.status < 500, String(many.status));
+});

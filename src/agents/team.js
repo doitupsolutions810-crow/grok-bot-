@@ -63,10 +63,11 @@ export function teamAskTool(getTools) {
       const raw = Number(process.env.GROK_MAX_SPAWN_DEPTH);
       const max = Number.isFinite(raw) && process.env.GROK_MAX_SPAWN_DEPTH ? Math.min(Math.max(1, Math.floor(raw)), 8) : 2;
       const d = Number(ctx?.spawnDepth);
-      const depth = Number.isFinite(d) && d > 0 ? Math.floor(d) : 0;
+      const depth = d === Infinity ? 1e9 : Number.isFinite(d) && d > 0 ? Math.floor(d) : 0;
       // delegation counts as depth too, so two teammates can't ping-pong forever
       if (depth >= max) return { error: `delegation depth limit reached — answer this yourself` };
       if (typeof task !== "string" || !task.trim()) return { error: "task required" };
+      if (typeof bot !== "string" || !bot.trim()) return { error: "bot must be a teammate name (string)" };
       const b = getAgent(bot);
       if (!b) return { error: `no teammate named ${bot}` };
       sendMail(ctx?.agent || "caller", b.id, String(task ?? ""));

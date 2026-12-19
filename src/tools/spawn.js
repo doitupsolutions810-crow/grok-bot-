@@ -24,7 +24,7 @@ export function spawnTool(getTools, getDocker) {
     async run({ task, agentId } = {}, ctx) {
       if (typeof task !== "string" || !task.trim()) return { error: "task required" };
       const d = Number(ctx?.spawnDepth);
-      const depth = Number.isFinite(d) && d > 0 ? Math.floor(d) : 0;
+      const depth = d === Infinity ? 1e9 : Number.isFinite(d) && d > 0 ? Math.floor(d) : 0;
       if (depth >= MAX_DEPTH) return { error: `spawn depth limit (${MAX_DEPTH}) reached — handle this subtask yourself` };
       const agent = findAgent(agentId || "grok-main");
       // each spawned subagent gets its own ephemeral node (removed when it finishes)

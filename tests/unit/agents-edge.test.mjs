@@ -991,3 +991,25 @@ test("A26: trigger that is a prefix of another, duplicates, and odd characters",
     assert.ok(r.status === 400 || (r.status === 201 && !/[\n\u0000<]/.test(r.body.trigger)), `${JSON.stringify(t)} -> ${r.status} ${JSON.stringify(r.body.trigger)}`);
   }
 });
+
+// ---- round A27 ----
+test("A27: team.ask to a custom agent: bad bot/task shapes are clean errors, depth limit stops self-ask and ping-pong", async () => {
+  const { teamAskTool } = await import("../../src/agents/team.js");
+  const mk = async n => (await call("POST", "/agents", { name: n, instructions: "x" })).body.id;
+  const A = await mk("Ask Alpha"), B = await mk("Ask Beta");
+  const tool = teamAskTool(() => []);
+  for (const bad of [{ bot: {}, task: "t" }, { bot: [A], task: "t" }, { bot: null, task: "t" }, { bot: A, task: "" }, { bot: A, task: {} }, {}, undefined]) {
+    const r = await tool.run(bad, { agent: A, spawnDepth: 0 });
+    assert.ok(r && r.error, `${JSON.stringify(bad)} -> ${JSON.stringify(r)}`);
+  }
+  const r = await tool.run({ bot: A, task: "ask yourself" }, { agent: A, spawnDepth: 0 });
+  assert.equal(r.delegated, true, JSON.stringify(r));
+  for (const d of [2, 3, 99, Infinity, "5"]) {
+    const x = await tool.run({ bot: B, task: "t" }, { agent: A, spawnDepth: d });
+    assert.match(x.error || "", /depth limit/, `depth ${d} -> ${JSON.stringify(x)}`);
+  }
+  for (const d of [-1, NaN, "x", null, {}]) {
+    const x = await tool.run({ bot: B, task: "t" }, { agent: A, spawnDepth: d });
+    assert.equal(x.delegated, true, `depth ${String(d)} -> ${JSON.stringify(x)}`);
+  }
+});

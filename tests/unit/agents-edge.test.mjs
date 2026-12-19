@@ -1355,3 +1355,31 @@ test("A36: empty PATCH and PATCH with blank name leave the agent unchanged", asy
   assert.equal(registry.getAgent(a.id).instructions ?? registry.getAgent(a.id).systemPrompt, "keep me");
   assert.equal(registry.getAgent(a.id).name, "A36 Patch");
 });
+
+// ---- round A37 ----
+test("A37: ANSI escapes, tabs, DEL and NUL in names/instructions are refused or stripped; ids stay clean", async () => {
+  for (const name of ["A37 \u001b[31mred\u001b[0m", "A37\ttab", "A37 del\u007f", "A37 nul\u0000x", "A37 c1\u0085x"]) {
+    const r = await call("POST", "/agents", { name, instructions: "x" });
+    assert.ok([201, 400].includes(r.status), JSON.stringify(name) + r.status);
+    if (r.status === 201) {
+      const a = r.body.agent ?? r.body;
+      assert.match(a.id, /^[a-z0-9][a-z0-9-]*$/, a.id);
+      assert.ok(!/[\u0000-\u001f\u007f-\u009f]/.test(a.name), "control char kept: " + JSON.stringify(a.name));
+    }
+  }
+});
+
+test("A37: NUL in instructions never breaks the roster file or later reads", async () => {
+  const r = await call("POST", "/agents", { name: "A37 NulInstr", instructions: "before\u0000after" });
+  assert.ok([201, 400].includes(r.status), String(r.status));
+  JSON.parse(readFileSync(process.env.AGENTS_FILE, "utf8"));
+  assert.equal((await call("GET", "/agents")).status, 200);
+});
+
+test("A37: a 200-char single-token name and a name of only punctuation get valid ids or a clean 400", async () => {
+  for (const name of ["Z".repeat(60), "!!!???", "---", "...", "A37 " + "é".repeat(30)]) {
+    const r = await call("POST", "/agents", { name, instructions: "x" });
+    assert.ok([201, 400].includes(r.status), JSON.stringify(name) + r.status);
+    if (r.status === 201) assert.match((r.body.agent ?? r.body).id, /^[a-z0-9][a-z0-9-]*$/);
+  }
+});

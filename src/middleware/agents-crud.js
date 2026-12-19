@@ -55,7 +55,7 @@ const lc = s => String(s ?? "").toLowerCase();
 
 // Strip control characters (keeps \n and \t) so names and prompts can't smuggle
 // terminal escapes or NULs into logs, prompts, or the JSON roster.
-const clean = s => String(s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "");
+const clean = s => String(s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g, "");
 
 function normalize(body) {
   const out = {};

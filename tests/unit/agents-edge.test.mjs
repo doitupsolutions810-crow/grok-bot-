@@ -1700,3 +1700,31 @@ test("A48: a PATCH that renames to another agent's trigger-like name or id is re
   assert.equal(g.find(x => x.id === aid).name, "A48 Alpha");
   assert.equal(g.find(x => x.name === "A48 Beta")?.name, "A48 Beta");
 });
+
+// ---- round A49 ----
+test("A49: encoded, double-encoded, NUL and traversal ids on /agents/:id never 500 and never touch a real agent", async () => {
+  const c = await call("POST", "/agents", { name: "A49 Safe", job: "x" });
+  const id = (c.body.agent ?? c.body).id;
+  for (const bad of ["..%2F..%2Fetc%2Fpasswd", "%2e%2e%2f", "%252e%252e", "a%00b", id + "/", id + "%2F", id + "%00"]) {
+    for (const m of ["GET", "PATCH", "DELETE"]) {
+      if (m === "DELETE" && bad.startsWith(id)) continue; // trailing slash is the same resource
+      const r = await call(m, "/agents/" + bad, m === "PATCH" ? { name: "hax" } : undefined);
+      assert.ok(r.status < 500, m + " " + bad + " -> " + r.status);
+    }
+  }
+  const g = (await call("GET", "/agents")).body.bots;
+  assert.equal(g.find(x => x.id === id)?.name, "A49 Safe");
+});
+
+test("A49: empty or bogus model string on create/PATCH never 500s and never stores a non-string", async () => {
+  for (const m of ["", "   ", "no-such-model-xyz", 7, null]) {
+    const r = await call("POST", "/agents", { name: "A49 Model " + JSON.stringify(m), job: "x", model: m });
+    assert.ok(r.status < 500, JSON.stringify(m) + " -> " + r.status);
+    if (r.status === 201) {
+      const a = r.body.agent ?? r.body;
+      if (a.model !== undefined && a.model !== null) assert.equal(typeof a.model, "string");
+      const p = await call("PATCH", "/agents/" + a.id, { model: m });
+      assert.ok(p.status < 500, "patch " + p.status);
+    }
+  }
+});

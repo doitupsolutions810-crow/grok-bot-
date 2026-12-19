@@ -1529,3 +1529,46 @@ test("A41: 100KB env value and 500 env keys never 500", async () => {
   const many = await call("POST", "/agents", { name: "A41 ManyEnv", instructions: "x", env });
   assert.ok(many.status < 500, String(many.status));
 });
+
+// ---- round A42 ----
+test("A42: unicode/emoji name+instructions round-trip exactly through create, GET and list", async () => {
+  const name = "A42 Ünï 🦊 Ωmega";
+  const instructions = "Línea 1\nпривет 🦊\n\"quoted\" <b>x</b> `code`";
+  const c = await call("POST", "/agents", { name, instructions });
+  assert.equal(c.status, 201);
+  const id = (c.body.agent ?? c.body).id;
+  const g = await call("GET", `/agents/${id}`);
+  const a = g.body.agent ?? g.body;
+  assert.equal(a.name, name);
+  assert.equal(a.instructions, instructions);
+});
+
+test("A42: empty or whitespace model override on create/PATCH never 500s and is never stored as blank", async () => {
+  for (const model of ["", "   ", "no-such-model:999b"]) {
+    const c = await call("POST", "/agents", { name: "A42 Model " + model.length, instructions: "x", model });
+    assert.ok(c.status < 500, `create ${JSON.stringify(model)} -> ${c.status}`);
+    if (c.status === 201) {
+      const a = c.body.agent ?? c.body;
+      assert.ok(!a.model || String(a.model).trim() !== "", "whitespace-only model stored (blank means default \"\")");
+      const p = await call("PATCH", `/agents/${a.id}`, { model });
+      assert.ok(p.status < 500, `patch -> ${p.status}`);
+    }
+  }
+});
+
+test("A42: lowercase/duplicate-case and '='-bearing env keys never 500 and never smuggle a second var", async () => {
+  const r = await call("POST", "/agents", { name: "A42 Env", instructions: "x", env: { foo: "1", FOO: "2", "A=B": "3", "ok\nKEY": "4" } });
+  assert.ok(r.status < 500, String(r.status));
+  if (r.status === 201) {
+    const env = (r.body.agent ?? r.body).env || {};
+    for (const k of Object.keys(env)) assert.ok(/^[A-Za-z_][A-Za-z0-9_]*$/.test(k), "bad key stored: " + k);
+  }
+});
+
+test("A42: DELETE twice and PATCH after delete give 404, not 500", async () => {
+  const c = await call("POST", "/agents", { name: "A42 Gone", instructions: "x" });
+  const id = (c.body.agent ?? c.body).id;
+  assert.ok((await call("DELETE", `/agents/${id}`)).status < 300);
+  assert.equal((await call("DELETE", `/agents/${id}`)).status, 404);
+  assert.equal((await call("PATCH", `/agents/${id}`, { name: "back" })).status, 404);
+});

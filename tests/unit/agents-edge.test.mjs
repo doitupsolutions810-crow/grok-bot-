@@ -1806,3 +1806,32 @@ test("A52: emoji field with ZWJ sequences, long strings and non-strings is bound
     }
   }
 });
+
+// ---- round A53 ----
+test("A53: network must be exactly bridge or none; host, container:, case variants and non-strings are refused on create and PATCH", async () => {
+  for (const network of ["host", "container:abc", "Bridge", "NONE", "none ", "bridge\nhost", 1, true, ["none"], {}]) {
+    const r = await call("POST", "/agents", { name: "A53 Net " + Math.random().toString(36).slice(2, 8), job: "x", network });
+    assert.ok(r.status >= 400 && r.status < 500, JSON.stringify(network) + " create " + r.status);
+  }
+  const ok = await call("POST", "/agents", { name: "A53 Net ok " + Math.random().toString(36).slice(2, 8), job: "x", network: "none" });
+  assert.ok(ok.status < 300);
+  const a = ok.body.agent ?? ok.body;
+  for (const network of ["host", "Bridge", 1, ["none"]]) {
+    const r = await call("PATCH", `/agents/${a.id}`, { network });
+    assert.ok(r.status >= 400 && r.status < 500, "patch " + r.status);
+  }
+  const g = await call("GET", "/agents");
+  const cur = (g.body.bots || []).find(x => x.id === a.id);
+  assert.equal(cur.network, "none");
+});
+
+test("A53: 40 parallel creates of the same name yield exactly one agent and the rest 409, with no duplicate ids", async () => {
+  const name = "A53 Race " + Math.random().toString(36).slice(2, 8);
+  const rs = await Promise.all(Array.from({ length: 40 }, () => call("POST", "/agents", { name, job: "x" })));
+  assert.ok(rs.every(r => r.status < 500), rs.map(r => r.status).join());
+  const created = rs.filter(r => r.status < 300);
+  assert.equal(created.length, 1, "created " + created.length);
+  const g = await call("GET", "/agents");
+  const ids = [...(g.body.agents || []), ...(g.body.bots || [])].map(x => x.id);
+  assert.equal(new Set(ids).size, ids.length);
+});

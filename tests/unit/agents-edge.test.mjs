@@ -1456,3 +1456,45 @@ test("A39: trailing slash, encoded slash and double-encoded ids on /agents/:id n
     assert.ok(r.status < 500, p + " -> " + r.status);
   }
 });
+
+// ---- round A40 ----
+test("A40: a torn/corrupt roster keeps serving the last good agents and the next create still works", async () => {
+  const c = await call("POST", "/agents", { name: "A40 Survivor", instructions: "x" });
+  const id = (c.body.agent ?? c.body).id;
+  const good = readFileSync(process.env.AGENTS_FILE, "utf8");
+  writeFileSync(process.env.AGENTS_FILE, good.slice(0, Math.floor(good.length / 2)));
+  registry.reload();
+  const list = await call("GET", "/agents");
+  assert.equal(list.status, 200);
+  assert.ok((list.body.bots || []).some(a => a.id === id), "last good roster served");
+  const n = await call("POST", "/agents", { name: "A40 After Tear", instructions: "x" });
+  assert.equal(n.status, 201);
+  const back = JSON.parse(readFileSync(process.env.AGENTS_FILE, "utf8"));
+  assert.ok(back.bots.some(a => a.id === id));
+});
+
+test("A40: a council that names a deleted custom agent is refused cleanly (no 500)", async () => {
+  const a = (await call("POST", "/agents", { name: "A40 Gone", instructions: "x" }));
+  const b = (await call("POST", "/agents", { name: "A40 Stay", instructions: "x" }));
+  const ida = (a.body.agent ?? a.body).id, idb = (b.body.agent ?? b.body).id;
+  await call("DELETE", `/agents/${ida}`);
+  const r = await call("POST", "/council", { topic: "t", agents: [ida, idb] });
+  assert.ok(r.status >= 400 && r.status < 500, String(r.status));
+});
+
+test("A40: roster JSON that is null, an array or a string never 500s the agent routes", async () => {
+  const keep = readFileSync(process.env.AGENTS_FILE, "utf8");
+  for (const raw of ["null", "[]", '"x"', "42", ""]) {
+    writeFileSync(process.env.AGENTS_FILE, raw); registry.reload();
+    const r = await call("GET", "/agents");
+    assert.ok(r.status < 500, JSON.stringify(raw) + " -> " + r.status);
+  }
+  writeFileSync(process.env.AGENTS_FILE, keep); registry.reload();
+});
+
+test("A40: non-string / array / object model values are refused, not stored", async () => {
+  for (const model of [123, ["a"], { a: 1 }, true]) {
+    const r = await call("POST", "/agents", { name: "A40 M" + JSON.stringify(model).length, instructions: "x", model });
+    assert.ok(r.status === 400 || (r.status === 201 && typeof (r.body.agent ?? r.body).model === "string"), JSON.stringify(model) + " -> " + r.status);
+  }
+});

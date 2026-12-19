@@ -1383,3 +1383,36 @@ test("A37: a 200-char single-token name and a name of only punctuation get valid
     if (r.status === 201) assert.match((r.body.agent ?? r.body).id, /^[a-z0-9][a-z0-9-]*$/);
   }
 });
+
+// ---- round A38 ----
+test("A38: 30 parallel creates of the same name give unique ids and a valid roster", async () => {
+  const rs = await Promise.all(Array.from({ length: 30 }, () => call("POST", "/agents", { name: "A38 Same", instructions: "x" })));
+  const ok = rs.filter((r) => r.status === 201).map((r) => (r.body.agent ?? r.body).id);
+  assert.equal(new Set(ok).size, ok.length, "duplicate ids");
+  for (const r of rs) assert.ok([201, 400, 409].includes(r.status), String(r.status));
+  assert.ok(Array.isArray(roster()) || typeof roster() === "object");
+});
+
+test("A38: deleting an agent then GET/PATCH/DELETE by id returns 404, never 500", async () => {
+  const c = await call("POST", "/agents", { name: "A38 Gone", instructions: "x" });
+  const a = c.body.agent ?? c.body;
+  assert.equal((await call("DELETE", "/agents/" + a.id)).status, 200);
+  for (const m of ["GET", "PATCH", "DELETE"]) {
+    const r = await call(m, "/agents/" + a.id, m === "PATCH" ? { name: "A38 Back" } : undefined);
+    assert.equal(r.status, 404, m + r.status);
+  }
+});
+
+test("A38: duplicate tool names and non-string tool entries are deduped or refused", async () => {
+  for (const tools of [["web", "web", "web"], ["web", 5, null, {}], [""], ["a".repeat(500)]]) {
+    const r = await call("POST", "/agents", { name: "A38 Tools " + JSON.stringify(tools).length, instructions: "x", tools });
+    assert.ok([201, 400].includes(r.status), JSON.stringify(tools) + r.status);
+    if (r.status === 201) {
+      const t = (r.body.agent ?? r.body).tools;
+      if (Array.isArray(t)) {
+        assert.ok(t.every((x) => typeof x === "string" && x.length > 0 && x.length <= 200), JSON.stringify(t));
+        assert.equal(new Set(t).size, t.length);
+      }
+    }
+  }
+});

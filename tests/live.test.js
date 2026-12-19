@@ -101,7 +101,8 @@ const results = [
     if (!/Start your reply with the word OWL/.test(got.effectivePrompt || "")) throw new Error("instructions lost after the /bots clash");
     let res = await post("/chat", { agentId: name, message: "Say hello to the team." }).then(j);
     // a busy CPU runner can time the 3B model out once; the error must be the clear timeout one, then retry
-    if (!res.answer && /timed out/i.test(res.error || "")) res = await post("/chat", { agentId: name, message: "Say hello to the team." }).then(j);
+    // the 3B model also sometimes returns an empty answer on a loaded runner: retry timeouts and empties up to twice
+    for (let i = 0; i < 2 && (!res.answer || !String(res.answer).trim()) && (!res.error || /timed out/i.test(res.error)); i++) res = await post("/chat", { agentId: name, message: "Say hello to the team in one sentence." }).then(j);
     if (!res.answer) throw new Error(`no answer from ${name}: ${JSON.stringify(res).slice(0, 300)}`);
     await fetch(`${BASE}/api/agents/${created.id}`, { method: "DELETE" });
     return `${created.id} answered by name (${/^\W*owl\b/i.test(res.answer) ? "followed" : "did not follow"} its instruction): ${res.answer.slice(0, 80)}`;

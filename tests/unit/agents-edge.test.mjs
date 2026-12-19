@@ -1901,3 +1901,34 @@ test("A55: PATCH instructions/job with non-strings never 500 and never store non
   assert.ok(mine, "agent still present");
   for (const f of ["instructions", "job", "name"]) assert.ok(mine[f] === undefined || typeof mine[f] === "string", f + " type");
 });
+
+// ---- round A56 ----
+test("A56: mode/review/emoji non-strings and junk values on create and PATCH never 500 and never store junk", async () => {
+  await a55Room();
+  const c = await call("POST", "/agents", { name: "A56 Fields " + Math.random().toString(36).slice(2, 7), job: "x" });
+  assert.ok(c.status < 300, "create " + c.status);
+  const a = c.body.agent ?? c.body;
+  for (const f of ["mode", "review", "emoji"]) for (const v of [5, {}, ["a"], true, null, "", "\u0000", "x".repeat(5000)]) {
+    const r = await call("PATCH", `/agents/${a.id}`, { [f]: v });
+    assert.ok(r.status < 500, f + " " + JSON.stringify(v).slice(0, 20) + " " + r.status);
+    const cr = await call("POST", "/agents", { name: "A56 C " + f + Math.random().toString(36).slice(2, 7), job: "x", [f]: v });
+    assert.ok(cr.status < 500, "create " + f + " " + cr.status);
+  }
+  const txt = readFileSync(process.env.AGENTS_FILE, "utf8");
+  assert.doesNotThrow(() => JSON.parse(txt));
+  for (const b of roster().bots) {
+    if (b.mode !== undefined) assert.equal(typeof b.mode, "string");
+    if (b.emoji !== undefined) assert.ok(typeof b.emoji === "string" && b.emoji.length <= 64, "emoji " + String(b.emoji).length);
+  }
+});
+
+test("A56: id/createdAt in a PATCH body never change the agent's identity", async () => {
+  await a55Room();
+  const c = await call("POST", "/agents", { name: "A56 Ident " + Math.random().toString(36).slice(2, 7), job: "x" });
+  const a = c.body.agent ?? c.body;
+  const r = await call("PATCH", `/agents/${a.id}`, { id: "scout", job: "y", createdAt: 1 });
+  assert.ok(r.status < 500);
+  assert.ok(roster().bots.find(x => x.id === a.id), "original id kept");
+  assert.equal(roster().bots.filter(x => x.id === a.id).length, 1);
+  assert.equal(roster().bots.filter(x => x.id === "scout").length, 0, "no agent hijacked a core id");
+});

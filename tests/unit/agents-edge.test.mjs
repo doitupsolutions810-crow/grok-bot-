@@ -1870,3 +1870,34 @@ test("A54: trigger with non-strings and huge values never 500", async () => {
     }
   }
 });
+
+// ---- round A55 ----
+async function a55Room() {   // earlier rounds leave the temp roster near MAX_AGENTS; free space first
+  for (const b of roster().bots.slice(0, 60)) await call("DELETE", `/agents/${b.id}`);
+}
+test("A55: lone surrogates and NUL in name/job/instructions never 500 and never reach the roster file invalid", async () => {
+  await a55Room();
+  for (const v of ["\uD800", "ab\uDC00cd", "x\u0000y", "\uFFFE\uFFFF"]) {
+    const r = await call("POST", "/agents", { name: "A55 Sur " + v + Math.random().toString(36).slice(2, 6), job: "j" + v, instructions: "i" + v });
+    assert.ok(r.status < 500, JSON.stringify(v) + " " + r.status);
+  }
+  const txt = readFileSync(process.env.AGENTS_FILE, "utf8");
+  assert.doesNotThrow(() => JSON.parse(txt));
+  assert.ok(!txt.includes("\\u0000"), "NUL stored");
+});
+
+test("A55: PATCH instructions/job with non-strings never 500 and never store non-strings", async () => {
+  await a55Room();
+  const c = await call("POST", "/agents", { name: "A55 Patch " + Math.random().toString(36).slice(2, 7), job: "x" });
+  assert.ok(c.status < 300, "create " + c.status + JSON.stringify(c.body));
+  const a = c.body.agent ?? c.body;
+  for (const f of ["instructions", "job", "name"]) for (const v of [5, {}, ["a"], true, null]) {
+    const r = await call("PATCH", `/agents/${a.id}`, { [f]: v });
+    assert.ok(r.status < 500, f + " " + JSON.stringify(v) + " " + r.status);
+  }
+  const g = roster();
+  const list = g.bots;
+  const mine = list.find(x => x.id === a.id);
+  assert.ok(mine, "agent still present");
+  for (const f of ["instructions", "job", "name"]) assert.ok(mine[f] === undefined || typeof mine[f] === "string", f + " type");
+});

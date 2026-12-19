@@ -1653,3 +1653,26 @@ test("A46: trigger that is a prefix of another is allowed only once per exact va
   assert.ok(c.status < 500);
   assert.notEqual(c.status, 201, "case-variant duplicate trigger must not create a second owner");
 });
+
+// ---- round A47 ----
+test("A47: PATCH with whitespace-only name or non-array tools is refused 4xx and leaves the agent intact", async () => {
+  const c = await call("POST", "/agents", { name: "A47 Keep", job: "x", tools: ["web.search"] });
+  assert.equal(c.status, 201);
+  const id = (c.body.agent ?? c.body).id;
+  const p1 = await call("PATCH", "/agents/" + id, { name: "   " });
+  const p2 = await call("PATCH", "/agents/" + id, { tools: "web.search" });
+  assert.ok(p1.status >= 400 && p1.status < 500, "name " + p1.status);
+  assert.ok(p2.status >= 400 && p2.status < 500, "tools " + p2.status);
+  const g = await call("GET", "/agents");
+  const a = g.body.bots.find(b => b.id === id);
+  assert.equal(a.name, "A47 Keep");
+  assert.deepEqual(a.tools, ["web.search"]);
+});
+
+test("A47: a trigger containing spaces or a missing @ never 500s and never lists a broken trigger", async () => {
+  for (const t of ["@a 47", "a47nohat", "@", "@@a47"]) {
+    const r = await call("POST", "/agents", { name: "A47 Trig " + t.length + t.charCodeAt(0), job: "x", trigger: t });
+    assert.ok(r.status < 500, t + " -> " + r.status);
+    if (r.status === 201) assert.ok(!/\s/.test((r.body.agent ?? r.body).trigger || ""), "no whitespace trigger");
+  }
+});

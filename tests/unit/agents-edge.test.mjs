@@ -1315,3 +1315,43 @@ test("A35: list/GET with odd query strings and HEAD/OPTIONS never mutate or cras
   assert.equal(readFileSync(process.env.AGENTS_FILE, "utf8"), before);
   assert.equal({}.x, undefined);
 });
+
+// ---- round A36 ----
+test("A36: bidi override, U+2028/2029 and lone surrogates in names never produce a bad id or a 5xx", async () => {
+  for (const name of ["A36 \u202Eevil\u202C", "A36 line\u2028sep", "A36 para\u2029sep", "A36 lone\uD800half", "\uD83D\uDE00\uD83D\uDE00\uD83D\uDE00"]) {
+    const r = await call("POST", "/agents", { name, instructions: "x" });
+    assert.ok([201, 400].includes(r.status), JSON.stringify(name) + r.status);
+    if (r.status === 201) {
+      const a = r.body.agent ?? r.body;
+      assert.match(a.id, /^[a-z0-9][a-z0-9-]*$/, a.id);
+      assert.ok(!/[\u202A-\u202E\u2028\u2029]/.test(a.name), "control chars kept in name");
+      assert.ok(registry.getAgent(a.id));
+    }
+  }
+  assert.equal((await call("GET", "/agents")).status, 200);
+});
+
+test("A36: resource limits at boundaries (0, negative, NaN, Infinity, 1e308) are refused or clamped", async () => {
+  for (const v of [0, -1, 1e308, 1e-9]) {
+    const r = await call("POST", "/agents", { name: "A36 Res " + String(v), instructions: "x", resources: { memoryMb: v, cpus: v, timeoutMs: v } });
+    assert.ok([201, 400].includes(r.status), String(v) + r.status);
+    if (r.status === 201) {
+      const res = (r.body.agent ?? r.body).resources || {};
+      for (const k of Object.values(res)) assert.ok(Number.isFinite(k) && k > 0, JSON.stringify(res));
+    }
+  }
+  const raw = '{"name":"A36 Inf","instructions":"x","resources":{"memoryMb":1e999}}';
+  const r = await fetch(base + "/agents", { method: "POST", headers: { "content-type": "application/json" }, body: raw });
+  assert.ok([400, 201].includes(r.status));
+});
+
+test("A36: empty PATCH and PATCH with blank name leave the agent unchanged", async () => {
+  const c = await call("POST", "/agents", { name: "A36 Patch", instructions: "keep me" });
+  const a = c.body.agent ?? c.body;
+  const e = await call("PATCH", "/agents/" + a.id, {});
+  assert.ok([200, 400].includes(e.status));
+  const b = await call("PATCH", "/agents/" + a.id, { name: "   " });
+  assert.equal(b.status, 400);
+  assert.equal(registry.getAgent(a.id).instructions ?? registry.getAgent(a.id).systemPrompt, "keep me");
+  assert.equal(registry.getAgent(a.id).name, "A36 Patch");
+});

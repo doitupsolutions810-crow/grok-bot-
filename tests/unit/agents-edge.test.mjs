@@ -1744,3 +1744,36 @@ test("A50: HTML/markdown/quote names round-trip as data and a deleted agent disa
   const again = await call("GET", "/agents/" + id);
   assert.equal(again.status, 404);
 });
+
+// ---- round A51 ----
+test("A51: empty PATCH body and whitespace-only name/instructions never 500 or blank an agent", async () => {
+  const c = await call("POST", "/agents", { name: "A51 Keep", job: "keep me" });
+  const id = (c.body.agent ?? c.body).id;
+  for (const body of [{}, { name: "   " }, { job: "   " }, { name: "" }, { job: "" }]) {
+    const r = await call("PATCH", "/agents/" + id, body);
+    assert.ok(r.status < 500, JSON.stringify(body) + " -> " + r.status);
+  }
+  const a = (await call("GET", "/agents")).body.bots.find(x => x.id === id);
+  assert.equal(a.name, "A51 Keep");
+});
+
+test("A51: leading/trailing whitespace in a name is trimmed and does not allow a duplicate", async () => {
+  const a = await call("POST", "/agents", { name: "A51 Trim", job: "x" });
+  assert.equal(a.status, 201);
+  const b = await call("POST", "/agents", { name: "  A51 Trim\t ", job: "x" });
+  assert.equal(b.status, 409);
+});
+
+test("A51: chat to an agent whose roster entry lost its fields by hand-editing is a clean response", async () => {
+  const c = await call("POST", "/agents", { name: "A51 Hollow", job: "x" });
+  const id = (c.body.agent ?? c.body).id;
+  const r0 = roster();
+  const list = Array.isArray(r0) ? r0 : r0.bots ?? r0.agents;
+  const e = list.find(x => x.id === id);
+  for (const k of Object.keys(e)) if (k !== "id") delete e[k];
+  writeFileSync(process.env.AGENTS_FILE, JSON.stringify(r0));
+  const r = await call("POST", "/chat", { agent: id, message: "hi" });
+  assert.ok(r.status < 500 || r.status === 504, "chat " + r.status);
+  const g = await call("GET", "/agents");
+  assert.ok(g.status < 500);
+});

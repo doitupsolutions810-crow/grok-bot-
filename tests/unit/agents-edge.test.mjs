@@ -1777,3 +1777,32 @@ test("A51: chat to an agent whose roster entry lost its fields by hand-editing i
   const g = await call("GET", "/agents");
   assert.ok(g.status < 500);
 });
+
+// ---- round A52 ----
+test("A52: tools list with duplicates, non-strings and huge length never 500 and stays a clean string array", async () => {
+  const many = Array.from({ length: 5000 }, (_, i) => "t" + (i % 7));
+  for (const tools of [["a", "a", "A", 1, null, {}, ["x"]], many, "not-array", null]) {
+    const r = await call("POST", "/agents", { name: "A52 Tools " + Math.random().toString(36).slice(2, 8), job: "x", tools });
+    assert.ok(r.status < 500, "create " + r.status);
+    if (r.status < 300) {
+      const a = r.body.agent ?? r.body;
+      if (a.tools !== undefined) {
+        assert.ok(Array.isArray(a.tools));
+        assert.ok(a.tools.every(t => typeof t === "string"));
+        assert.equal(new Set(a.tools).size, a.tools.length);
+        assert.ok(a.tools.length <= 200, "tools len " + a.tools.length);
+      }
+    }
+  }
+});
+
+test("A52: emoji field with ZWJ sequences, long strings and non-strings is bounded", async () => {
+  for (const emoji of ["👨‍👩‍👧‍👦", "x".repeat(500), 42, {}, ["a"]]) {
+    const r = await call("POST", "/agents", { name: "A52 Emoji " + Math.random().toString(36).slice(2, 8), job: "x", emoji });
+    assert.ok(r.status < 500, "create " + r.status);
+    if (r.status < 300) {
+      const a = r.body.agent ?? r.body;
+      assert.ok(a.emoji === undefined || (typeof a.emoji === "string" && a.emoji.length <= 16), JSON.stringify(a.emoji));
+    }
+  }
+});

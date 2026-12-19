@@ -1266,3 +1266,52 @@ test("A34: roster write is atomic — no temp file left behind and the file is a
   const stray = readdirSync(tmp).filter(f => /agents\.json\.tmp|\.tmp(-\d+)?$/.test(f));
   assert.deepEqual(stray, []);
 });
+
+// ---- round A35 ----
+test("A35: whitespace-only / padded / numeric / reserved-looking names and instructions are handled sanely", async () => {
+  for (const name of ["   ", "\t\n", "", "\u00a0\u2003"]) {
+    const r = await call("POST", "/agents", { name, instructions: "x" });
+    assert.equal(r.status, 400, JSON.stringify(name));
+  }
+  const pad = await call("POST", "/agents", { name: "  A35 Padded  ", instructions: "x" });
+  assert.equal(pad.status, 201);
+  assert.equal((pad.body.agent?.name ?? pad.body.name), "A35 Padded");
+  const num = await call("POST", "/agents", { name: "12345", instructions: "x" });
+  assert.ok([201, 400].includes(num.status));
+  if (num.status === 201) assert.ok(registry.getAgent("12345"));
+  for (const name of ["__proto__", "constructor", "toString", "hasOwnProperty"]) {
+    const r = await call("POST", "/agents", { name: "A35 " + name, instructions: "x" });
+    assert.equal(r.status, 201, name);
+  }
+  const blank = await call("POST", "/agents", { name: "A35 Blank Instr", instructions: "   " });
+  assert.ok([201, 400].includes(blank.status));
+});
+
+test("A35: duplicate JSON keys (last wins), deep nesting and array bodies never crash agent routes", async () => {
+  const raw = '{"name":"A35 First","name":"A35 Second","instructions":"x"}';
+  const r = await fetch(base + "/agents", { method: "POST", headers: { "content-type": "application/json" }, body: raw });
+  assert.equal(r.status, 201);
+  const b = await r.json();
+  assert.equal(b.agent?.name ?? b.name, "A35 Second");
+  const deep = "[".repeat(5000) + "]".repeat(5000);
+  const d = await fetch(base + "/agents", { method: "POST", headers: { "content-type": "application/json" }, body: deep });
+  assert.ok([400, 413].includes(d.status), String(d.status));
+  const nested = await call("POST", "/agents", { name: "A35 Nest", instructions: { a: { b: ["c"] } } });
+  assert.equal(nested.status, 400);
+  const after = await call("GET", "/agents");
+  assert.equal(after.status, 200);
+});
+
+test("A35: list/GET with odd query strings and HEAD/OPTIONS never mutate or crash", async () => {
+  const before = readFileSync(process.env.AGENTS_FILE, "utf8");
+  for (const q of ["?limit=-1", "?limit=abc", "?name[]=a&name[]=b", "?__proto__[x]=1", "?q=%00", "?" + "a=1&".repeat(2000)]) {
+    const r = await call("GET", "/agents" + q);
+    assert.ok([200, 400].includes(r.status), q.slice(0, 20) + r.status);
+  }
+  for (const m of ["HEAD", "OPTIONS", "PUT"]) {
+    const r = await fetch(base + "/agents", { method: m });
+    assert.ok(r.status < 500, m + r.status);
+  }
+  assert.equal(readFileSync(process.env.AGENTS_FILE, "utf8"), before);
+  assert.equal({}.x, undefined);
+});

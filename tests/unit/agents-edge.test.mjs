@@ -1676,3 +1676,27 @@ test("A47: a trigger containing spaces or a missing @ never 500s and never lists
     if (r.status === 201) assert.ok(!/\s/.test((r.body.agent ?? r.body).trigger || ""), "no whitespace trigger");
   }
 });
+
+// ---- round A48 ----
+test("A48: create with a null/array/number instructions or job never 500s and never stores a non-string", async () => {
+  for (const v of [null, [], 42, {}, true]) {
+    const r = await call("POST", "/agents", { name: "A48 Odd " + JSON.stringify(v), instructions: v, job: v });
+    assert.ok(r.status < 500, JSON.stringify(v) + " -> " + r.status);
+    if (r.status === 201) {
+      const a = r.body.agent ?? r.body;
+      for (const k of ["instructions", "job"]) if (a[k] !== undefined) assert.equal(typeof a[k], "string", k);
+    }
+  }
+  assert.equal((await call("GET", "/agents")).status, 200);
+});
+
+test("A48: a PATCH that renames to another agent's trigger-like name or id is refused and leaves both intact", async () => {
+  const a = await call("POST", "/agents", { name: "A48 Alpha", job: "x" });
+  const b = await call("POST", "/agents", { name: "A48 Beta", job: "x" });
+  const aid = (a.body.agent ?? a.body).id;
+  const p = await call("PATCH", "/agents/" + (b.body.agent ?? b.body).id, { name: aid });
+  assert.ok(p.status >= 400 && p.status < 500, "status " + p.status);
+  const g = (await call("GET", "/agents")).body.bots;
+  assert.equal(g.find(x => x.id === aid).name, "A48 Alpha");
+  assert.equal(g.find(x => x.name === "A48 Beta")?.name, "A48 Beta");
+});

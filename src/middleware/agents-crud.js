@@ -83,7 +83,7 @@ export function validate(a, { partial = false } = {}) {
   if (!partial && !a.job && !a.instructions) errs.push("give the agent a job or custom instructions");
   if (a.instructions !== undefined && (typeof a.instructions !== "string" || len(a.instructions) > LIMITS.instructions)) errs.push(`instructions must be a string (≤${LIMITS.instructions} chars)`);
   const models = MODELS();
-  if (a.model !== undefined && a.model !== "" && (typeof a.model !== "string" || (models.length && !models.includes(a.model)))) errs.push(`model must be one of: ${models.join(", ") || "(any string)"}`);
+  if (a.model !== undefined && a.model !== "" && (typeof a.model !== "string" || len(a.model) > 200 || (models.length && !models.includes(a.model)))) errs.push(`model must be one of: ${models.join(", ") || "(any string)"}`);
   if (a.tools !== undefined && (!Array.isArray(a.tools) || a.tools.some(t => !ALL_TOOLS.includes(t)))) errs.push(`tools must be from: ${ALL_TOOLS.join(", ")}`);
   if (a.mode !== undefined && !MODES.includes(a.mode)) errs.push(`mode must be one of: ${MODES.join("|")}`);
   if (a.trigger !== undefined && a.trigger !== "" && (typeof a.trigger !== "string" || !/^@[\w-]{1,15}$/.test(a.trigger))) errs.push("trigger must look like @handle");

@@ -1835,3 +1835,38 @@ test("A53: 40 parallel creates of the same name yield exactly one agent and the 
   const ids = [...(g.body.agents || []), ...(g.body.bots || [])].map(x => x.id);
   assert.equal(new Set(ids).size, ids.length);
 });
+
+// ---- round A54 ----
+test("A54: job at exactly 1000 chars is accepted, 1001 refused, on create and PATCH", async () => {
+  const n = () => "A54 Job " + Math.random().toString(36).slice(2, 8);
+  const ok = await call("POST", "/agents", { name: n(), job: "j".repeat(1000) });
+  assert.ok(ok.status < 300, "1000 " + ok.status);
+  const bad = await call("POST", "/agents", { name: n(), job: "j".repeat(1001) });
+  assert.ok(bad.status >= 400 && bad.status < 500, "1001 " + bad.status);
+  const a = ok.body.agent ?? ok.body;
+  const p = await call("PATCH", `/agents/${a.id}`, { job: "j".repeat(1001) });
+  assert.ok(p.status >= 400 && p.status < 500, "patch " + p.status);
+});
+
+test("A54: model override with non-strings, whitespace and huge strings never 500 and never stores a non-string", async () => {
+  for (const model of [123, {}, ["x"], true, "   ", "m".repeat(5000), "no-such-model-\u0000"]) {
+    const r = await call("POST", "/agents", { name: "A54 Model " + Math.random().toString(36).slice(2, 8), job: "x", model });
+    assert.ok(r.status < 500, JSON.stringify(model).slice(0, 20) + " " + r.status);
+    if (r.status < 300) {
+      const a = r.body.agent ?? r.body;
+      assert.equal(typeof a.model, "string");
+      assert.ok(a.model.length <= 200, "model len " + a.model.length);
+    }
+  }
+});
+
+test("A54: trigger with non-strings and huge values never 500", async () => {
+  for (const trigger of [5, {}, ["@a"], "@" + "t".repeat(5000), "@@@", "@"]) {
+    const r = await call("POST", "/agents", { name: "A54 Trig " + Math.random().toString(36).slice(2, 8), job: "x", trigger });
+    assert.ok(r.status < 500, JSON.stringify(trigger).slice(0, 20) + " " + r.status);
+    if (r.status < 300) {
+      const a = r.body.agent ?? r.body;
+      assert.ok(a.trigger === undefined || (typeof a.trigger === "string" && a.trigger.length <= 200), "trigger len");
+    }
+  }
+});

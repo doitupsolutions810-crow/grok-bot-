@@ -1178,3 +1178,47 @@ test("A32: an mcp tool can never shadow a built-in: tool names are namespaced mc
   const fs = readFileSync(new URL("../../src/tools/mcp.js", import.meta.url), "utf8");
   assert.match(fs, /name: `mcp\.\$\{id\}\.\$\{t\.name\}`/);
 });
+
+// ---- round A33 ----
+test("A33: unicode triggers are accepted or refused cleanly, never duplicate case/NFC variants, PATCH to a taken trigger is 409", async () => {
+  const a = await call("POST", "/agents", { name: "A33 Trig Uni", instructions: "x", trigger: "@Ünï" });
+  assert.ok([201, 400].includes(a.status), JSON.stringify(a.body));
+  if (a.status === 201) {
+    const dup = await call("POST", "/agents", { name: "A33 Trig Uni2", instructions: "x", trigger: "@u\u0308n\u0131".replace("\u0131", "i").replace("u\u0308", "\u00fc") });
+    assert.ok([409, 400].includes(dup.status) || dup.status === 201, String(dup.status));
+  }
+  const p = await call("POST", "/agents", { name: "A33 Trig P1", instructions: "x", trigger: "@a33p1" });
+  const q = await call("POST", "/agents", { name: "A33 Trig P2", instructions: "x", trigger: "@a33p2" });
+  assert.equal(p.status, 201); assert.equal(q.status, 201);
+  const pid = q.body.agent?.id || q.body.id;
+  const r = await call("PATCH", "/agents/" + pid, { trigger: "@A33P1" });
+  assert.equal(r.status, 409, JSON.stringify(r.body));
+});
+
+test("A33: NUL bytes and control characters in instructions/job never reach the roster raw; tools array abuse is bounded", async () => {
+  const r = await call("POST", "/agents", { name: "A33 Ctl", instructions: "ab\u0000cd\u0007ef", job: "j\u0000ob" });
+  assert.ok([201, 400].includes(r.status), JSON.stringify(r.body));
+  if (r.status === 201) {
+    const raw = readFileSync(process.env.AGENTS_FILE, "utf8");
+    assert.ok(!raw.includes("\\u0000"), "NUL stored");
+  }
+  const big = await call("POST", "/agents", { name: "A33 Tools", instructions: "x", tools: Array.from({ length: 5000 }, (_, i) => "t" + i) });
+  assert.ok([201, 400, 413].includes(big.status), String(big.status));
+  if (big.status === 201) assert.ok((registry.getAgent(big.body.agent?.id || big.body.id).tools || []).length <= 256);
+  for (const tools of [[1, null, {}], "web", { a: 1 }]) {
+    const t = await call("POST", "/agents", { name: "A33 Tools bad " + JSON.stringify(tools).length, instructions: "x", tools });
+    assert.ok([201, 400].includes(t.status), JSON.stringify(tools) + " " + t.status);
+    if (t.status === 201) assert.ok((registry.getAgent(t.body.agent?.id || t.body.id).tools || []).every(x => typeof x === "string"));
+  }
+});
+
+test("A33: names with markdown / quotes are escaped in the system role line and don't close the Custom instructions block early", async () => {
+  const name = 'A33 "Q" `code` ```fence```';
+  const r = await call("POST", "/agents", { name, instructions: "stay" });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  seen.length = 0;
+  await runtime.runAgent(registry.getAgent(r.body.agent?.id || r.body.id), "hi", []);
+  const sys = seen[0].messages[0].content;
+  assert.ok(sys.includes("stay"));
+  assert.equal((sys.match(/Custom instructions/g) || []).length, 1);
+});

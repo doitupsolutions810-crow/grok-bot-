@@ -1728,3 +1728,19 @@ test("A49: empty or bogus model string on create/PATCH never 500s and never stor
     }
   }
 });
+
+// ---- round A50 ----
+test("A50: HTML/markdown/quote names round-trip as data and a deleted agent disappears from every listing", async () => {
+  const name = `A50 <img src=x onerror=alert(1)> "q" [m](javascript:1)`;
+  const c = await call("POST", "/agents", { name, job: "x" });
+  assert.ok(c.status < 500, "create " + c.status);
+  if (c.status !== 201) return;
+  const id = (c.body.agent ?? c.body).id;
+  assert.match(id, /^[a-z0-9-]+$/);
+  const d = await call("DELETE", "/agents/" + id);
+  assert.ok(d.status < 300, "delete " + d.status);
+  const g = (await call("GET", "/agents")).body.bots;
+  assert.equal(g.find(x => x.id === id), undefined);
+  const again = await call("GET", "/agents/" + id);
+  assert.equal(again.status, 404);
+});

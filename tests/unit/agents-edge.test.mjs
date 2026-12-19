@@ -1013,3 +1013,30 @@ test("A27: team.ask to a custom agent: bad bot/task shapes are clean errors, dep
     assert.equal(x.delegated, true, `depth ${String(d)} -> ${JSON.stringify(x)}`);
   }
 });
+
+// ---- round A28 ----
+test("A28: env keys with '=', NUL, newline, lowercase/duplicate-case, huge values; mcp SSRF urls and duplicate server ids", async () => {
+  let n = 0;
+  const mk = extra => call("POST", "/agents", { name: `A28 agent ${++n}`, instructions: "x", ...extra });
+  for (const k of ["A=B", "A\0B", "A\nB", "A B", "", "1ABC", "A-B", "é"]) {
+    const r = await mk({ env: { [k]: "v" } });
+    assert.equal(r.status, 400, `env key ${JSON.stringify(k)} -> ${r.status}`);
+  }
+  for (const v of ["a\0b", "x".repeat(100000)]) {
+    const r = await mk({ env: { FOO: v } });
+    assert.equal(r.status, 400, `env value len ${v.length} -> ${r.status}`);
+  }
+  // lowercase keys that collide case-insensitively with a forbidden one
+  for (const k of ["path", "ld_preload", "Node_Options"]) {
+    const r = await mk({ env: { [k]: "x" } });
+    assert.equal(r.status, 400, `env key ${k} -> ${r.status}`);
+  }
+  // mcp servers: SSRF-style urls and duplicate ids
+  for (const url of ["file:///etc/passwd", "http://169.254.169.254/latest/meta-data/", "http://localhost:22/", "gopher://x/"]) {
+    const r = await mk({ mcp: { servers: [{ id: "s1", url }] } });
+    const stored = r.status === 201 ? JSON.stringify(roster().bots.find(b => b.id === r.body.id)) : "";
+    assert.ok(r.status === 400 || !stored.includes(url), `mcp url ${url} -> ${r.status}`);
+  }
+  const dup = await mk({ mcp: { servers: [{ id: "s1", command: "node" }, { id: "s1", command: "node" }] } });
+  assert.equal(dup.status, 400, `dup mcp ids -> ${dup.status} ${JSON.stringify(dup.body)}`);
+});

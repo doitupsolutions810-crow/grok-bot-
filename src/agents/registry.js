@@ -11,6 +11,7 @@ let cache = null;
 // Read tolerates a missing file (fresh install) and writes are atomic
 // (tmp + rename) so a crash mid-save can never leave a half-written roster.
 let lastGood = null;
+let lastCorruptRaw = null;
 export function readConfig() {
   if (!existsSync(FILE())) return { agents: [], bots: [], mcpServers: {} };
   const raw = readFileSync(FILE(), "utf-8");
@@ -19,9 +20,13 @@ export function readConfig() {
   catch (e) {
     // A hand-edited or truncated roster must not take every agent down: keep a copy of
     // the broken file and keep serving the last good roster (or an empty one).
-    const bak = `${FILE()}.corrupt-${Date.now()}`;
-    try { copyFileSync(FILE(), bak); } catch {}
-    console.warn(`[registry] ${FILE()} is not valid JSON (${e.message}); saved a copy to ${bak}`);
+    // one copy per distinct broken content: a torn file is re-read on every request and must not fill the disk
+    if (raw !== lastCorruptRaw) {
+      lastCorruptRaw = raw;
+      const bak = `${FILE()}.corrupt-${Date.now()}`;
+      try { copyFileSync(FILE(), bak); } catch {}
+      console.warn(`[registry] ${FILE()} is not valid JSON (${e.message}); saved a copy to ${bak}`);
+    }
     return structuredClone(lastGood || { agents: [], bots: [], mcpServers: {} });
   }
   if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) cfg = {};

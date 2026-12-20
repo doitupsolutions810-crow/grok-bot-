@@ -2814,3 +2814,27 @@ test("isFinding: 'a potential edge case could be…' is a guess, not a discovery
   const D = await import("../../src/agents/dialogue.js");
   assert.equal(D.isFinding("A potential edge case could be a function call with multiple arguments, such as `.*\\(.*\\).*`, which could indicate incorrect usage of a function."), false);
 });
+
+// ================= round 66: probed locally — harness.grep "(a+)+$" froze the whole server (ReDoS) =================
+test("harness.grep: a catastrophic regex times out in a worker while the server keeps running; bad regex searched as text", async () => {
+  const fs = await import("node:fs"), os = await import("node:os"), path = await import("node:path");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "hgrep-"));
+  fs.mkdirSync(path.join(root, "src"));
+  fs.writeFileSync(path.join(root, "src", "x.js"), "a".repeat(40) + "!\nconst f = a(b);\n");
+  const prevRoot = process.env.HARNESS_ROOT, prevMs = process.env.HARNESS_GREP_MS;
+  process.env.HARNESS_ROOT = root; process.env.HARNESS_GREP_MS = "800";
+  try {
+    const h = await import("../../src/agents/harness.js");
+    const grep = h.harnessTools().find(t => t.name === "harness.grep");
+    let ticks = 0; const iv = setInterval(() => ticks++, 50);
+    const t0 = Date.now(); const r = await grep.run({ pattern: "(a+)+$" }); clearInterval(iv);
+    assert.match(r.error, /took longer than 800 ms/);
+    assert.ok(Date.now() - t0 < 3000, "bounded");
+    assert.ok(ticks >= 5, `the event loop kept running (${ticks} ticks)`);
+    assert.deepEqual((await grep.run({ pattern: "a(b" })).hits, ["src/x.js:2: const f = a(b);"]);
+    assert.equal((await grep.run({ pattern: "A!", ignoreCase: false })).matches, 0);
+  } finally {
+    if (prevRoot === undefined) delete process.env.HARNESS_ROOT; else process.env.HARNESS_ROOT = prevRoot;
+    if (prevMs === undefined) delete process.env.HARNESS_GREP_MS; else process.env.HARNESS_GREP_MS = prevMs;
+  }
+});

@@ -17,6 +17,21 @@ import path from "node:path";
 import os from "node:os";
 import { execFile, spawn } from "node:child_process";
 import * as lattice from "./lattice.js";
+import { Worker } from "node:worker_threads";
+
+const GREP_WORKER = `const { parentPort, workerData: w } = require("node:worker_threads");
+let re; try { re = new RegExp(w.pattern, w.flags); } catch { re = new RegExp(w.pattern.replace(/[.*+?^\${}()|[\\]\\\\]/g, "\\\\$&"), w.flags); }
+const hits = [];
+for (const [r, t] of w.docs) { const lines = t.split("\\n"); for (let i = 0; i < lines.length && hits.length < 200; i++) if (re.test(lines[i])) hits.push(r + ":" + (i + 1) + ": " + lines[i].trim().slice(0, 200)); if (hits.length >= 200) break; }
+parentPort.postMessage(hits);`;
+export function grepInWorker(pattern, ignoreCase, docs, ms = 3000) {
+  return new Promise(resolve => {
+    const w = new Worker(GREP_WORKER, { eval: true, workerData: { pattern, flags: ignoreCase ? "i" : "", docs }, resourceLimits: { maxOldGenerationSizeMb: 256 } });
+    const timer = setTimeout(() => { w.terminate(); resolve({ timedOut: true, hits: [] }); }, ms);
+    w.once("message", hits => { clearTimeout(timer); w.terminate(); resolve({ hits }); });
+    w.once("error", e => { clearTimeout(timer); resolve({ hits: [], error: e.message }); });
+  });
+}
 
 const ROOT = () => path.resolve(process.env.HARNESS_ROOT || process.cwd());
 const STORE = () => path.join(process.env.DATA_DIR || "/data", "proposals");
@@ -238,18 +253,21 @@ export function harnessTools() {
       async run({ pattern, dir = "src", ignoreCase = true } = {}) {
         try {
           if (typeof pattern !== "string" || !pattern.trim() || pattern.length > 200) return { error: "pattern required (1-200 chars)" };
-          let re; try { re = new RegExp(pattern, ignoreCase ? "i" : ""); } catch { re = new RegExp(pattern.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), ignoreCase ? "i" : ""); }
-          const rel = safeRel(dir), abs = path.join(ROOT(), rel), hits = []; let files = 0;
-          const scan = (f, r) => { if (hits.length >= 200 || DENY.test(r) || files >= 2000) return; files++;
-            let t; try { if (fs.statSync(f).size > MAX_BYTES) return; t = fs.readFileSync(f, "utf8"); } catch { return; }
-            t.split("\n").forEach((line, i) => { if (hits.length < 200 && re.test(line)) hits.push(`${r}:${i + 1}: ${line.trim().slice(0, 200)}`); }); };
+          const rel = safeRel(dir), abs = path.join(ROOT(), rel), docs = []; let bytes = 0;
+          const take = (f, r) => { if (docs.length >= 2000 || DENY.test(r) || bytes > 20_000_000) return;
+            try { if (fs.statSync(f).size > MAX_BYTES) return; const t = fs.readFileSync(f, "utf8"); bytes += t.length; docs.push([r, t]); } catch {} };
           const walk = (d, r) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) {
             if (e.name === "node_modules" || e.name.startsWith(".")) continue;
             const rr = `${r}/${e.name}`; if (DENY.test(rr)) continue;
-            if (e.isDirectory()) walk(path.join(d, e.name), rr); else scan(path.join(d, e.name), rr);
+            if (e.isDirectory()) walk(path.join(d, e.name), rr); else take(path.join(d, e.name), rr);
           } };
-          if (fs.statSync(abs).isDirectory()) walk(abs, rel); else scan(abs, rel);
-          return { pattern, dir: rel, files, matches: hits.length, hits, ...(hits.length ? {} : { hint: `no line in ${rel} matches; try another word or dir` }) };
+          if (fs.statSync(abs).isDirectory()) walk(abs, rel); else take(abs, rel);
+          // round 65, probed locally: "(a+)+$" on one 41-char line froze the whole server (one JS thread for every
+          // agent and the API). Matching runs in a worker with a hard time limit.
+          const r = await grepInWorker(pattern, !!ignoreCase, docs, Number(process.env.HARNESS_GREP_MS) || 3000);
+          if (r.timedOut) return { error: `pattern ${JSON.stringify(pattern)} took longer than ${Number(process.env.HARNESS_GREP_MS) || 3000} ms (catastrophic backtracking?); use a plain word or a simpler regex` };
+          const hits = r.hits;
+          return { pattern, dir: rel, files: docs.length, matches: hits.length, hits, ...(hits.length ? {} : { hint: `no line in ${rel} matches; try another word or dir` }) };
         } catch (e) { return { error: e.message }; }
       }
     }

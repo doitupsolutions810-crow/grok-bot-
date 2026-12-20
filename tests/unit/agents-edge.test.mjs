@@ -1959,3 +1959,28 @@ test("A58: delete then recreate 15 times with the same name keeps one entry and 
   assert.equal(roster().bots.filter(b => b.name === name).length, 0);
   assert.doesNotThrow(() => JSON.parse(readFileSync(process.env.AGENTS_FILE, "utf8")));
 });
+
+// ---- round A59 ----
+test("A59: council 'rounds' junk (NaN, Infinity, huge, negative, object) with a custom agent stays bounded and never 5xx", async () => {
+  await a55Room();
+  const mk = async () => { const c = await call("POST", "/agents", { name: "A59 Seat " + Math.random().toString(36).slice(2, 7), job: "j" }); assert.ok(c.status < 300); return (c.body.agent ?? c.body).id; };
+  const ida = await mk(), idb = await mk();
+  for (const rounds of ["abc", null, -5, 0, 1e9, "9e9", {}, [3], true, 2.7]) {
+    seen.length = 0;
+    const r = await call("POST", "/council", { topic: "bounded", agents: [ida, idb], rounds });
+    assert.ok(r.status === 200 || r.status === 400, `rounds=${JSON.stringify(rounds)} -> ${r.status} ${JSON.stringify(r.body)}`);
+    assert.ok(seen.length <= 4 * 2 + 4, `rounds=${JSON.stringify(rounds)} made ${seen.length} model calls`);
+  }
+});
+
+test("A59: council with a 200KB topic and a human dialogue 'to' naming a custom agent don't 5xx", async () => {
+  await a55Room();
+  const c = await call("POST", "/agents", { name: "A59 Talk " + Math.random().toString(36).slice(2, 7), job: "j" });
+  const id = (c.body.agent ?? c.body).id;
+  const big = await call("POST", "/council", { topic: "x".repeat(200000), agents: [id, "grok-main"], rounds: 1 });
+  assert.ok(big.status < 500 || big.status === 502, "big topic " + big.status);
+  for (const to of [id, "../../x", "\u0000", "<script>", "a".repeat(10000)]) {
+    const r = await call("POST", "/dialogue", { text: "hi", to });
+    assert.ok(r.status < 500, `dialogue to=${to.slice(0, 20)} -> ${r.status}`);
+  }
+});

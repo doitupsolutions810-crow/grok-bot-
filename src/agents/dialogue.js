@@ -245,6 +245,11 @@ NOT_A_FINDING.push(
   /\bwhich\s+(are|is)\s+crucial\s+for\s+(robustness|reliability|usability|production)\b/i,
   // CI 50585793538: "A potential edge case could be a function call with multiple arguments, such as `.*\(.*\).*`…"
   /\b(a|one|another)\s+(potential|possible)\s+edge\s+case\s+(could|might|would|may)\s+be\b/i,
+  // CI 50591046089: net-scout (0 tool calls) "The user interface for creating agents... is intuitive and straightforward, with no immediate issues."
+  /\b(intuitive|user[\s-]?friendly)\b/i,
+  /\b(straightforward|seamless)\b[^.]{0,80}\bno\s+(immediate\s+)?(issues|problems)\b/i,
+  // a terminal echo read as proof about a feature: "...supports basic command execution", "can execute basic shell commands"
+  /\b(supports?|can\s+execute|appears\s+to\s+support)\s+basic\s+(shell\s+)?commands?(\s+execution)?\b/i,
   // CI 50241692001: Microsoft Edge pages read as facts about this system; hypotheticals and directory listings as eurekas
   /\bmicrosoft\s+edge\b|\bedge('s)?\s+(handles|browser|features?)\b/i,
   /\b(test(\s+case)?|scenario|approach)\s+(\w+\s+){0,4}could\s+involve\b/i,

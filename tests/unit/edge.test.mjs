@@ -2731,7 +2731,7 @@ test("web.search: a query about this system or a bare 'edge cases' gets pointed 
   for (const q of ["better-sqlite3 SQLITE_BUSY edge cases", "node child_process spawn EAGAIN", "RFC 3986 percent encoding edge cases", "docker exec -i stdin closed"])
     assert.equal(selfSearchHint(q), null, q);
   const r = await webSearchTool.run({ query: "edge cases" });
-  assert.match(r.error, /Microsoft Edge, which this system does not use/);
+  assert.match(r.error, /Microsoft Edge, and one for "team knowledge board" returns Microsoft Teams/);
 });
 test("isFinding: Microsoft Edge, 'could involve' and 'this suggests we can' are not discoveries", async () => {
   const D = await import("../../src/agents/dialogue.js");
@@ -2837,4 +2837,19 @@ test("harness.grep: a catastrophic regex times out in a worker while the server 
     if (prevRoot === undefined) delete process.env.HARNESS_ROOT; else process.env.HARNESS_ROOT = prevRoot;
     if (prevMs === undefined) delete process.env.HARNESS_GREP_MS; else process.env.HARNESS_GREP_MS = prevMs;
   }
+});
+
+// ================= round 67: CI 50591046089 — the derail moved to Microsoft Teams; "intuitive, no immediate issues" from an agent with 0 tool calls =================
+test("web.search: queries naming this system's own tools or boards are pointed at the source", async () => {
+  const { selfSearchHint } = await import("../../src/tools/research.js");
+  for (const q of ["team knowledge board edge cases", "Microsoft Teams team knowledge board", "team.knowledge tool", "eureka board", "custom instructions feature bugs", "net-scout agent"])
+    assert.match(selfSearchHint(q) || "", /Microsoft Teams; this system uses neither/, q);
+  for (const q of ["node.js worker_threads terminate timeout", "better-sqlite3 WAL checkpoint starvation"]) assert.equal(selfSearchHint(q), null, q);
+});
+test("isFinding: UI praise and a terminal echo read as a feature are not discoveries", async () => {
+  const D = await import("../../src/agents/dialogue.js");
+  for (const s of ["The user interface for creating agents and custom instructions is intuitive and straightforward, with no immediate issues.",
+    "The custom instructions feature can execute basic shell commands successfully, as demonstrated by the output of \"hello\\n\".",
+    "I've identified that the custom instructions feature supports basic command execution.",
+    "The custom instructions feature appears to support basic command execution, which is crucial for testing the feature's robustness."]) assert.equal(D.isFinding(s), false, s);
 });

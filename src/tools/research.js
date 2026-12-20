@@ -226,11 +226,13 @@ export const researchTools = [webSearchTool, webScrapeTool, githubSearchTool, gi
 // system, or a bare "edge cases" query with no real subject, is answered with where the answer really is.
 export function selfSearchHint(q) {
   const s = String(q || "").toLowerCase();
-  const self = /\b(this|our|the)\s+(system|harness|bot|agents?|os)\b|\bgrok[\s-]?bot\b|\bcrowos\b|\blattice\b/.test(s);
+  // CI 50591046089: "team knowledge board" sent the council to Microsoft Teams forums for a whole session
+  const self = /\b(this|our|the)\s+(system|harness|bot|agents?|os)\b|\bgrok[\s-]?bot\b|\bcrowos\b|\blattice\b/.test(s) ||
+    /\b(team\.(knowledge|say|ask|inbox)|harness\.(grep|list|read|propose|proposals)|node\.(exec|service|info|mcp)|mind\.(think|journal|goals)|skill\.(load|list))\b/.test(s) || /\b(knowledge|eureka)\s+board\b|\bcustom\s+instructions?\s+(feature|for\s+agents?)\b|\bnet[\s-]?scout\b|\bedge[\s-]?critic\b/.test(s);
   const rest = s.replace(/\bedge[\s-]?cases?\b|\b(test(ing|s)?|find|common|potential|next|which|what|should|we|to|the|a|in|for|of|and|or|most|critical|important|issues?|bugs?)\b|[^a-z0-9\s]/g, " ").trim().split(/\s+/).filter(Boolean);
   const bareEdge = /\bedge[\s-]?cases?\b/.test(s) && rest.length < 2;
   if (!self && !bareEdge) return null;
-  return "The web knows nothing about this system, and a search for \"edge cases\" returns pages about Microsoft Edge, which this system does not use. " +
+  return "The web knows nothing about this system, and a search for \"edge cases\" returns pages about Microsoft Edge, and one for \"team knowledge board\" returns Microsoft Teams; this system uses neither. " +
     "Find this system's edge cases in its own source: harness.grep, harness.list, then harness.read on src/ and tests/. " +
     "Search the web only for a specific outside subject (a library, an error message, an RFC). To find a word inside this system's files, call harness.grep (the source is not on your node, so grep there finds nothing).";
 }

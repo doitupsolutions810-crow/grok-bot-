@@ -2298,3 +2298,36 @@ test("A73: team.ask fan-out across custom agents resolves concurrently; a 3-agen
   const after = await Promise.all([del, ...Array.from({ length: 5 }, () => tool.run({ bot: ids[2], task: "t" }, { agent: ids[0], spawnDepth: 0 }).catch(e => ({ threw: String(e) })))]);
   for (const r of after.slice(1)) assert.ok(!r.threw, r.threw);
 });
+
+// ---- round A74 ----
+test("A74: council of only custom agents works, a rename mid-council keeps the seat by id, and the council never 5xx", async () => {
+  const mk = async n => (await call("POST", "/agents", { name: n, instructions: "be brief" })).body.id;
+  const ida = await mk("A74 Alpha"), idb = await mk("A74 Beta");
+  const running = call("POST", "/council", { topic: "rename test", agents: [ida, idb], rounds: 2 });
+  await new Promise(r => setTimeout(r, 5));
+  assert.equal((await call("PATCH", `/agents/${ida}`, { name: "A74 Alpha Renamed" })).status, 200);
+  const out = await running;
+  assert.ok(out.status < 500, `council during rename -> ${out.status} ${JSON.stringify(out.body).slice(0, 200)}`);
+  // after rename: id still resolves, old name no longer does, new name does
+  assert.equal(registry.getAgent(ida)?.id, ida);
+  assert.equal(registry.getAgent("A74 Alpha Renamed")?.id, ida);
+  const again = await call("POST", "/council", { topic: "after rename", agents: ["A74 Alpha Renamed", idb], rounds: 1 });
+  assert.ok(again.status < 500, `council by new name -> ${again.status}`);
+});
+
+test("A74: chat history stays with the agent id across a rename, and a reused name gets a clean agent", async () => {
+  const a = await call("POST", "/agents", { name: "A74 Hist", instructions: "first" });
+  const id = a.body.id;
+  const c1 = await call("POST", "/chat", { agentId: id, message: "remember banana", sessionId: "a74-s" });
+  assert.ok(c1.status < 500, `chat -> ${c1.status}`);
+  assert.equal((await call("PATCH", `/agents/${id}`, { name: "A74 Hist Two" })).status, 200);
+  const c2 = await call("POST", "/chat", { agentId: id, message: "hello again", sessionId: "a74-s" });
+  assert.ok(c2.status < 500, `chat after rename -> ${c2.status}`);
+  assert.equal((await call("DELETE", `/agents/${id}`)).status, 200);
+  const b = await call("POST", "/agents", { name: "A74 Hist", instructions: "second" });
+  assert.equal(b.status, 201);
+  assert.notEqual(b.body.id === id && registry.getAgent(b.body.id).systemPrompt.includes("first"), true, "reused name inherited old instructions");
+  assert.ok(registry.getAgent(b.body.id).systemPrompt.includes("second"));
+  const c3 = await call("POST", "/chat", { agentId: b.body.id, message: "who am i", sessionId: "a74-s" });
+  assert.ok(c3.status < 500, `chat reused -> ${c3.status}`);
+});

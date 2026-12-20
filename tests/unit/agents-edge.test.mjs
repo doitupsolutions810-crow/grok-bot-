@@ -2450,3 +2450,49 @@ test("A77: chunked body, Expect: 100-continue and keep-alive after 413 all behav
   // server stays healthy either way
   assert.equal((await call("GET", "/agents")).status, 200);
 });
+
+// ---- round A78 (coverage-guided: schema migration of older roster shapes) ----
+test("A78: rosters missing agents/bots/mcpServers keys or the file itself still work for every agent route", async () => {
+  const { unlinkSync, existsSync } = await import("node:fs");
+  const saved = readFileSync(process.env.AGENTS_FILE, "utf8");
+  try {
+    // 1) bots-only roster (no agents, no mcpServers, no defaultModel)
+    writeFileSync(process.env.AGENTS_FILE, JSON.stringify({ bots: [{ id: "old-bot", name: "Old Bot", job: "legacy" }] }));
+    let r = await call("GET", "/agents");
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.ok(r.body.bots.some(b => b.id === "old-bot"));
+    assert.deepEqual(r.body.agents, []);
+    assert.equal((await call("GET", "/agents/old-bot")).body.core, false);
+    r = await call("POST", "/agents", { name: "Fresh One", instructions: "hi" });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    assert.equal((await call("PATCH", "/agents/old-bot", { job: "renewed" })).status, 200);
+    assert.equal(roster().bots.find(b => b.id === "old-bot").job, "renewed");
+    assert.equal((await call("DELETE", "/agents/fresh-one")).status, 200);
+    assert.equal((await call("DELETE", "/agents/fresh-one")).status, 404);
+    assert.equal(registry.getAgent("Old Bot")?.id, "old-bot");
+
+    // 2) agents-only roster (no bots key): create must add the key, core agent routes are read-only
+    writeFileSync(process.env.AGENTS_FILE, JSON.stringify({ agents: [{ id: "core-x", name: "Core X", job: "core" }] }));
+    r = await call("GET", "/agents/core-x");
+    assert.equal(r.status, 200); assert.equal(r.body.core, true);
+    assert.equal((await call("PATCH", "/agents/core-x", { job: "hack" })).status, 403);
+    assert.equal((await call("DELETE", "/agents/core-x")).status, 403);
+    r = await call("POST", "/agents", { name: "Core X", job: "dup" });
+    assert.equal(r.status, 409, "name clash with a core agent whose roster has no bots key");
+    r = await call("POST", "/agents", { name: "New Kid", job: "kid" });
+    assert.equal(r.status, 201);
+    assert.ok(Array.isArray(roster().bots) && roster().bots.length === 1);
+    assert.equal(roster().agents[0].job, "core", "core untouched");
+
+    // 3) roster file missing entirely: reads are empty and the first create recreates it
+    unlinkSync(process.env.AGENTS_FILE);
+    r = await call("GET", "/agents");
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.deepEqual(r.body.bots, []);
+    assert.equal(registry.getAgent("nobody-here") === undefined || typeof registry.getAgent("nobody-here") === "object", true);
+    r = await call("POST", "/agents", { name: "Phoenix", job: "rise" });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    assert.ok(existsSync(process.env.AGENTS_FILE));
+    assert.equal(roster().bots[0].id, "phoenix");
+  } finally { writeFileSync(process.env.AGENTS_FILE, saved); }
+});

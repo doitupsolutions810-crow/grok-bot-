@@ -44,6 +44,29 @@ export const clampRounds = r => (r == null || r === "" ? undefined : Math.min(Ma
 // a mistyped mode silently ran plain chat, a 2 MB message went to the model, and a non-string agentId was
 // coerced. Each now gets a clear 4xx. (Odd sessions stay accepted and coerced: round 3's contract.)
 export const CHAT_MODES = ["chat", "squad", "heavy", "deep", "think", "deepsearch"];
+// Round 65 (council target from CI 50382444548: "the /tools/:name/invoke endpoint with unusual inputs").
+// A body that is not a JSON object used to become {} silently, and missing or mistyped arguments reached
+// tool.run and came back as a 500 or a confusing tool error. Check the body against the tool's own schema.
+const JSON_TYPES = { string: v => typeof v === "string", number: v => typeof v === "number" && Number.isFinite(v),
+  integer: v => Number.isInteger(v), boolean: v => typeof v === "boolean", object: v => !!v && typeof v === "object" && !Array.isArray(v),
+  array: v => Array.isArray(v) };
+export function toolArgsError(tool, body) {
+  if (body === undefined || body === null) body = {};
+  if (typeof body !== "object" || Array.isArray(body)) return "the request body must be a JSON object of arguments";
+  const schema = tool?.parameters || {};
+  const props = schema.properties && typeof schema.properties === "object" ? schema.properties : {};
+  for (const k of Array.isArray(schema.required) ? schema.required : [])
+    if (!Object.hasOwn(body, k) || body[k] === null || body[k] === undefined || body[k] === "") return `missing required argument: ${k}`;
+  for (const [k, v] of Object.entries(body)) {
+    const p = Object.hasOwn(props, k) ? props[k] : null;
+    if (!p || v === null || v === undefined) continue;
+    const types = Array.isArray(p.type) ? p.type : p.type ? [p.type] : [];
+    if (types.length && !types.some(t => JSON_TYPES[t]?.(v) ?? true)) return `argument ${k} must be ${types.join(" or ")}`;
+    if (Array.isArray(p.enum) && !p.enum.includes(v)) return `argument ${k} must be one of: ${p.enum.join(", ")}`;
+  }
+  return null;
+}
+
 export function chatInputError({ agentId, message, session, mode }, max = Number(process.env.CHAT_MAX_CHARS) || 32_000) {
   if (typeof agentId !== "string" || !agentId.trim() || agentId.length > 100) return [400, "agentId must be a short string"];
   if (typeof mode !== "string" || !CHAT_MODES.includes(mode)) return [400, `mode must be one of: ${CHAT_MODES.join(", ")}`];
@@ -228,7 +251,9 @@ export function makeRouter({ tools, docker }) {
   r.post("/tools/:name/invoke", async (req, res) => {
     const tool = tools.find(t => t.name === req.params.name);
     if (!tool) return res.status(404).json({ error: "unknown tool" });
-    const args = req.body && typeof req.body === "object" && !Array.isArray(req.body) ? req.body : {};
+    const bad = toolArgsError(tool, req.body);
+    if (bad) return res.status(400).json({ error: bad });
+    const args = req.body && typeof req.body === "object" ? req.body : {};
     // direct invocation must not bypass Auto Review for dangerous commands
     if (needsReview(tool.name, args)) return res.status(403).json({ error: "needs review: run it through an Auto Review agent so a human can approve it" });
     try { res.json(await tool.run(args, { agent: "api", run: {}, spawnDepth: 0 })); }

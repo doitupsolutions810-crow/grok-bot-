@@ -2799,3 +2799,36 @@ test("council: an empty turn is re-asked once instead of posting (no reply); rev
   ]) assert.equal(D.isFinding(line), false, line);
   assert.equal(D.isFinding("POST /api/chat with a 40,000 character message returned 413, so the size cap holds."), true);
 });
+
+// ================= round 65: CI 50382444548 =================
+test("POST /tools/:name/invoke checks the body against the tool's schema (400, not 500 or a silent {})", async () => {
+  const { toolArgsError } = await import("../../src/router.js");
+  const tool = { name: "node.mcp", parameters: { type: "object", properties: {
+    action: { type: "string", enum: ["servers", "list", "call"] }, server: { type: "string" }, arguments: { type: "object" } }, required: ["action"] } };
+  assert.equal(toolArgsError(tool, { action: "servers" }), null);
+  assert.match(toolArgsError(tool, ["servers"]), /JSON object/);
+  assert.match(toolArgsError(tool, "servers"), /JSON object/);
+  assert.match(toolArgsError(tool, {}), /missing required argument: action/);
+  assert.match(toolArgsError(tool, undefined), /missing required argument: action/);
+  assert.match(toolArgsError(tool, { action: "" }), /missing required argument: action/);
+  assert.match(toolArgsError(tool, { action: "drop" }), /must be one of: servers, list, call/);
+  assert.match(toolArgsError(tool, { action: 7 }), /action must be string/);
+  assert.match(toolArgsError(tool, { action: "call", arguments: [1] }), /arguments must be object/);
+  assert.match(toolArgsError(tool, JSON.parse('{"__proto__": {"x": 1}}')), /missing required argument: action/);
+  assert.equal(toolArgsError(tool, { action: "list", extra: Symbol.iterator.toString() }), null);
+  assert.equal(toolArgsError({ name: "x" }, {}), null);
+  assert.equal(toolArgsError({ name: "n", parameters: { properties: { n: { type: "integer" } } } }, { n: 1.5 }), "argument n must be integer");
+  assert.equal(toolArgsError({ name: "n", parameters: { properties: { n: { type: "number" } } } }, { n: Infinity }), "argument n must be number");
+});
+
+test("board: robust-choice verdicts, grounding echoes and reach-out-to-the-admin plans are not findings", async () => {
+  const D = await import("../../src/agents/dialogue.js");
+  for (const line of [
+    "Given the current state of the system, focusing on the /tools endpoint is indeed a robust choice for identifying edge cases.",
+    "Given the lack of user logins, accounts, and databases, testing edge cases in the /nodes endpoint might not be the most straightforward approach.",
+    "The system currently lacks user logins, accounts, and databases, but it does have a robust /tools endpoint for testing edge cases.",
+    "The /tools endpoint offers a wealth of functionality that we can use to test edge cases.",
+    "I will reach out to the team administrator to configure the MCP server and get access to it.",
+  ]) assert.equal(D.isFinding(line), false, line);
+  assert.equal(D.isFinding("POST /tools/node.mcp/invoke with an array body returned 400 instead of running with no arguments."), true);
+});

@@ -483,6 +483,14 @@ export function offTopic(text) {
 // Same run, session highlights: "My next step will be to review the search results and propose a test…",
 // "After reviewing the available tools, I'll propose new or changed files…", "let's build on this by proposing…".
 NOT_A_FINDING.push(/\b(my next step (will be|is) to|after reviewing\b.{0,120}?\bI('ll| will)|let's build on (this|that)|I('ll| will)( then)? (review|look (at|into|over)|go through|check) (the|these|those|our|my)\b)/i);
+// CI 50382444548 board: "…focusing on the /tools endpoint is indeed a robust choice…", "Given the lack of user
+// logins, accounts, and databases, testing … might not be the most straightforward approach", "…but it does have a
+// robust /tools endpoint", "I will reach out to the team administrator to configure the MCP server".
+NOT_A_FINDING.push(/\b(is|are|would be|seems?|remains?)( indeed| also| still)? (a |an )?(robust|good|solid|sound|smart|wise|reasonable|logical|natural|valuable|straightforward|great|ideal|strong) (choice|option|approach|candidate|place to start|starting point|target|test|idea|direction)\b/i);
+NOT_A_FINDING.push(/\b(might|may|would|will)( not|n't) be the (most|best|ideal|right)\b/i);
+NOT_A_FINDING.push(/\b(lack|lacks|absence|without|no) (of )?(any )?(user )?logins?,? (or |and )?(user )?accounts?\b/i);
+NOT_A_FINDING.push(/\b(reach out to|contact|ask|email|notify) (the |our |a )?(team |system |site )?(admin|administrator|owner|operator|support)s?\b.{0,80}?\b(configure|set ?up|enable|grant|give|add)\b/i);
+NOT_A_FINDING.push(/\b(offers|provides|has) (a )?(wealth|range|variety|lot) of\b/i);
 NOT_A_FINDING.push(/\b(Microsoft\s+Edge|Edge\s+(browser|download|installer|installation))\b/i);
 
 // Same run: grok-scout's whole turn was "edge-critic: Great approach! grok-main: I agree with the plan."

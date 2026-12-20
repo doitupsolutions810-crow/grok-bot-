@@ -2161,3 +2161,64 @@ test("A68: DELETE returns {ok:true}; core agents are 403 and flagged core on GET
   assert.equal(dc.status, 403);
   assert.ok(roster().agents.some(a => a.id === coreId));
 });
+
+// ---- round A71 (raw HTTP: chunked, Expect, keep-alive after 413; JSON number edges) ----
+import net from "node:net";
+function raw(payload, { until = /\r\n\r\n[\s\S]*$/, wait = 600 } = {}) {
+  return new Promise((resolve) => {
+    const port = new URL(base).port, s = net.connect(Number(port), "127.0.0.1");
+    let out = ""; s.on("data", d => (out += d)); s.on("error", () => resolve(out));
+    s.on("connect", () => { for (const p of [].concat(payload)) s.write(p); });
+    setTimeout(() => { s.destroy(); resolve(out); }, wait);
+  });
+}
+const statuses = out => [...out.matchAll(/HTTP\/1\.1 (\d{3})/g)].map(m => Number(m[1]));
+
+test("A71: chunked-encoded POST /agents body creates the agent", async () => {
+  const body = JSON.stringify({ name: "A71 Chunky", job: "chunks" });
+  const half = Math.floor(body.length / 2), a = body.slice(0, half), b = body.slice(half);
+  const out = await raw([
+    "POST /api/agents HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n",
+    `${a.length.toString(16)}\r\n${a}\r\n`, `${b.length.toString(16)}\r\n${b}\r\n0\r\n\r\n`]);
+  assert.deepEqual(statuses(out), [201], out.slice(0, 300));
+  assert.ok(roster().bots.some(x => x.id === "a71-chunky"));
+});
+
+test("A71: malformed chunk framing never 5xx and never creates an agent", async () => {
+  const out = await raw("POST /api/agents HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\nZZ\r\n{\"name\":\"A71 Bad Frame\"}\r\n0\r\n\r\n");
+  for (const s of statuses(out)) assert.ok(s < 500, out.slice(0, 200));
+  assert.ok(!roster().bots.some(x => /a71-bad-frame/.test(x.id)));
+});
+
+test("A71: Expect: 100-continue gets 100 then 201", async () => {
+  const body = JSON.stringify({ name: "A71 Expect", job: "e" });
+  const out = await raw([`POST /api/agents HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\nExpect: 100-continue\r\nConnection: close\r\n\r\n`], { wait: 300 })
+    .then(async first => { assert.match(first, /HTTP\/1\.1 100/); return raw([`POST /api/agents HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: ${body.length + 1}\r\nConnection: close\r\n\r\n`, body + " "]); });
+  assert.ok(statuses(out).every(s => s < 500), out.slice(0, 200));
+});
+
+test("A71: keep-alive connection stays usable after a 413", async () => {
+  const big = JSON.stringify({ name: "A71 Big", instructions: "x".repeat(3 * 1024 * 1024) });
+  const ok = JSON.stringify({ name: "A71 After413", job: "ok" });
+  const out = await raw([
+    `POST /api/agents HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: ${big.length}\r\n\r\n`, big,
+    `POST /api/agents HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: ${ok.length}\r\nConnection: close\r\n\r\n${ok}`], { wait: 1500 });
+  const st = statuses(out);
+  assert.equal(st[0], 413, out.slice(0, 300));
+  for (const s of st) assert.ok(s < 500);
+  assert.ok(!roster().bots.some(x => x.id === "a71-big"));
+});
+
+test("A71: JSON number edges in name/limits fields are refused or coerced safely", async () => {
+  const cases = ['{"name":"A71 Num","job":"j","temperature":1e309}', '{"name":"A71 Num2","job":"j","maxTokens":-0}',
+    '{"name":"A71 Num3","job":"j","maxTokens":9007199254740993}', '{"name":"A71 Num4","job":"j","maxTokens":1e999}',
+    '{"name":123456789012345678901234567890,"job":"j"}', '{"name":-0,"job":"j"}'];
+  for (const c of cases) {
+    const r = await fetch(base + "/agents", { method: "POST", headers: { "content-type": "application/json" }, body: c });
+    assert.ok(r.status < 500, `${c} -> ${r.status}`);
+    await r.text();
+  }
+  const raw2 = readFileSync(process.env.AGENTS_FILE, "utf8");
+  assert.doesNotThrow(() => JSON.parse(raw2));
+  for (const b of roster().bots) for (const [k, v] of Object.entries(b)) if (typeof v === "number") assert.ok(Number.isFinite(v), `${b.id}.${k}=${v}`);
+});

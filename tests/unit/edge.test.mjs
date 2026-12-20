@@ -2832,3 +2832,41 @@ test("board: robust-choice verdicts, grounding echoes and reach-out-to-the-admin
   ]) assert.equal(D.isFinding(line), false, line);
   assert.equal(D.isFinding("POST /tools/node.mcp/invoke with an array body returned 400 instead of running with no arguments."), true);
 });
+
+// ================= round 66: CI 50585799095 =================
+test("HTTP: a known API path asked with the wrong method gets 405 + Allow; OPTIONS gets 204 + Allow", async () => {
+  const api = await full();
+  const del = await api("DELETE", "/chat");
+  assert.equal(del.status, 405);
+  assert.match(del.body.error, /DELETE is not allowed on \/api\/chat; allowed: OPTIONS, POST/);
+  for (const m of ["PUT", "PATCH", "GET"]) assert.equal((await api(m, "/chat")).status, 405, m);
+  const inv = await api("GET", "/tools/terminal/invoke");
+  assert.equal(inv.status, 405);
+  // the real handlers still answer
+  assert.equal((await api("POST", "/tools/terminal/invoke", { command: "echo ok" })).status, 200);
+  assert.equal((await api("POST", "/tools/nope/invoke", {})).status, 404);
+  assert.equal((await api("GET", "/no/such/route")).status, 404);
+});
+
+test("methodGuard: Allow lists every method a path serves, adds HEAD for GET, skips app.all paths", async () => {
+  const { methodGuard } = await import("../../src/router.js");
+  const r = express.Router();
+  r.get("/a", (q, s) => s.end()); r.post("/a", (q, s) => s.end()); r.all("/b", (q, s) => s.end()); r.delete("/c/:id", (q, s) => s.end());
+  const allow = methodGuard(r);
+  assert.deepEqual([...allow.get("/a")].sort(), ["GET", "HEAD", "OPTIONS", "POST"]);
+  assert.ok(allow.get("/b").has("*"));
+  assert.deepEqual([...allow.get("/c/:id")].sort(), ["DELETE", "OPTIONS"]);
+});
+
+test("board: should-be-related-to lines, web.search-for-MCP plans and key-next-step lines are not findings; harness.proposals points to harness tools", async () => {
+  const D = await import("../../src/agents/dialogue.js");
+  for (const line of [
+    "The edge case should be related to the HTTP API itself, as it is the core of the system.",
+    "The first concrete next step is to use web.search to find a real MCP server and ensure it is properly configured by the owner.",
+    "Implementing and testing the functionality for creating agents, naming them, and writing custom instructions is a key next step.",
+  ]) assert.equal(D.isFinding(line), false, line);
+  assert.equal(D.isFinding("DELETE /api/chat returned 405 with Allow: OPTIONS, POST, so unknown methods are refused."), true);
+  const { unknownTool } = await import("../../src/agents/runtime.js");
+  const msg = unknownTool("harness.proposals", ["terminal", "harness.list", "harness.read", "harness.propose", "web.search"].map(name => ({ name })));
+  assert.match(msg, /Real tools you can call: harness\.list, harness\.propose, harness\.read/);
+});

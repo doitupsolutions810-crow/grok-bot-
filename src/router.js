@@ -438,5 +438,35 @@ export function makeRouter({ tools, docker }) {
     catch { res.status(404).json({ error: "no such image" }); }
   });
 
+  // Round 66 (council target from CI 50585799095: "sending a DELETE request to a valid endpoint like /chat").
+  // A known path asked with a method it does not serve used to fall through to the static site and a bare 404.
+  // Answer 405 with an Allow header instead, and OPTIONS with 204 and the same header. Registered last, so it
+  // only runs when no real handler for that path and method matched.
+  methodGuard(r);
+
   return r;
+}
+
+export function methodGuard(r) {
+  const allow = new Map();
+  for (const layer of r.stack || []) {
+    const route = layer.route;
+    if (!route || typeof route.path !== "string") continue;
+    const set = allow.get(route.path) || new Set();
+    for (const [m, on] of Object.entries(route.methods || {})) if (on && m !== "_all") set.add(m.toUpperCase());
+    if (route.methods?._all) set.add("*");
+    allow.set(route.path, set);
+  }
+  for (const [path, set] of allow) {
+    if (set.has("*")) continue;
+    if (set.has("GET")) set.add("HEAD");
+    set.add("OPTIONS");
+    const header = [...set].sort().join(", ");
+    r.all(path, (req, res) => {
+      res.set("Allow", header);
+      if (req.method === "OPTIONS") return res.status(204).end();
+      res.status(405).json({ error: `${req.method} is not allowed on ${req.baseUrl || ""}${path}; allowed: ${header}` });
+    });
+  }
+  return allow;
 }

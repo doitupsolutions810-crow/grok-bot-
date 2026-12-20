@@ -491,6 +491,11 @@ NOT_A_FINDING.push(/\b(might|may|would|will)( not|n't) be the (most|best|ideal|r
 NOT_A_FINDING.push(/\b(lack|lacks|absence|without|no) (of )?(any )?(user )?logins?,? (or |and )?(user )?accounts?\b/i);
 NOT_A_FINDING.push(/\b(reach out to|contact|ask|email|notify) (the |our |a )?(team |system |site )?(admin|administrator|owner|operator|support)s?\b.{0,80}?\b(configure|set ?up|enable|grant|give|add)\b/i);
 NOT_A_FINDING.push(/\b(offers|provides|has) (a )?(wealth|range|variety|lot) of\b/i);
+// CI 50585799095 board: "The edge case should be related to the HTTP API itself, as it is the core of the
+// system.", "The first concrete next step is to use web.search to find a real MCP server…", "…is a key next step."
+NOT_A_FINDING.push(/\b(should|must|needs? to|ought to) (be )?(related to|focus(ed)? on|centered on|about)\b/i);
+NOT_A_FINDING.push(/\b(use |run |do )?(a )?web\.?search\b.{0,80}?\b(find|locate|discover|get)\b.{0,40}?\bMCP\b/i);
+NOT_A_FINDING.push(/\b(is|are|would be|will be) (a |the )?(key|first|concrete|logical|natural|important|critical|essential) (next )?step\b/i);
 NOT_A_FINDING.push(/\b(Microsoft\s+Edge|Edge\s+(browser|download|installer|installation))\b/i);
 
 // Same run: grok-scout's whole turn was "edge-critic: Great approach! grok-main: I agree with the plan."

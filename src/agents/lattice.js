@@ -102,11 +102,11 @@ export function graph() {
     else if (e.kind === "error") n.errors++;
     else if (e.kind === "say") {
       n.said++;
-      const key = `${e.agent}→${e.to || "*"}`;
+      const key = JSON.stringify([e.agent, e.to || "*"]);   // not a joined string: names may contain any separator
       edges[key] = (edges[key] || 0) + 1;
     }
   }
-  return { nodes: Object.values(nodes), edges: Object.entries(edges).map(([k, count]) => { const [from, to] = k.split("→"); return { from, to, count }; }) };
+  return { nodes: Object.values(nodes), edges: Object.entries(edges).map(([k, count]) => { const [from, to] = JSON.parse(k); return { from, to, count }; }) };
 }
 
 export function subscribe(fn) { bus.on("event", fn); return () => bus.off("event", fn); }

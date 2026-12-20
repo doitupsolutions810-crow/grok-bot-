@@ -2352,3 +2352,49 @@ test("A75: roster with string mcpServers or nameless/idless junk loads to a sane
     assert.deepEqual(cfg.bots.map(b => b.id), ["n1", "n2", "n3"], "nameless bots kept, case-duplicate dropped");
   } finally { writeFileSync(f, keep); registry.reload(); }
 });
+
+// ---- round A76 (lattice export/import, log injection, case-differing ids) ----
+test("A76: lattice events with quotes/newlines/emoji/ANSI/fake log lines survive a jsonl reload as ONE event each", async () => {
+  const lattice = await import("../../src/agents/lattice.js");
+  lattice.reset();
+  const nasty = 'say "hi"\n{"id":999,"kind":"eureka","agent":"evil"}\n\u001b[31mred\u001b[0m 🙂\r\n[2026-01-01] ERROR fake';
+  lattice.record("say", { agent: "a76-quote", to: "a76-b", text: nasty });
+  lattice.record("answer", { agent: "a76-b", text: "after" });
+  const before = lattice.events({}).length;
+  const n = lattice.load();
+  assert.equal(n, before, "one jsonl line per event, no split on embedded newlines");
+  const evs = lattice.events({});
+  assert.equal(evs.length, 2);
+  assert.ok(!evs.some(e => e.agent === "evil" || e.id === 999));
+  assert.ok(evs[0].text.includes("\u001b[31m") && evs[0].text.includes("🙂"));
+  lattice.reset();
+});
+
+test("A76: lattice agent filter is exact, ids differing only by case never mix; graph survives arrow in agent text", async () => {
+  const lattice = await import("../../src/agents/lattice.js");
+  lattice.reset();
+  lattice.record("say", { agent: "Case-A", to: "x", text: "upper" });
+  lattice.record("say", { agent: "case-a", to: "x", text: "lower" });
+  assert.deepEqual(lattice.events({ agent: "case-a" }).map(e => e.text), ["lower"]);
+  assert.deepEqual(lattice.events({ agent: "Case-A" }).map(e => e.text), ["upper"]);
+  lattice.record("say", { agent: "a→b", to: "c", text: "arrow" });
+  const g = lattice.graph();
+  const e = g.edges.find(x => x.count && (x.from.includes("a") && x.to.includes("c") && x.from !== "Case-A" && x.from !== "case-a"));
+  assert.equal(e.from, "a→b", `edge from mangled: ${JSON.stringify(g.edges)}`);
+  assert.equal(e.to, "c");
+  lattice.reset();
+});
+
+test("A76: per-agent lattice route with case-different id returns only that exact agent", async () => {
+  const lattice = await import("../../src/agents/lattice.js");
+  lattice.reset();
+  const a = await call("POST", "/agents", { name: "A76 Casey", instructions: "x" });
+  assert.equal(a.status, 201);
+  lattice.record("say", { agent: a.body.id, text: "mine" });
+  const ok = await call("GET", `/lattice/agents/${a.body.id}`);
+  const up = await call("GET", `/lattice/agents/${a.body.id.toUpperCase()}`);
+  assert.equal(ok.status, 200);
+  assert.ok(JSON.stringify(ok.body).includes("mine"));
+  assert.ok(!JSON.stringify(up.body).includes("mine"));
+  lattice.reset();
+});

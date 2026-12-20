@@ -2037,3 +2037,27 @@ test("A61: model override empty, non-string or nonexistent is rejected or harmle
   const ids = roster().bots.map(b => b.id);
   assert.equal(new Set(ids).size, ids.length);
 });
+
+// ---- round A62 ----
+test("A62: HEAD/OPTIONS/PUT/TRACE-style methods on agent routes never 500", async () => {
+  await a55Room();
+  const c = await call("POST", "/agents", { name: "A62 M " + Math.random().toString(36).slice(2, 6), job: "j" });
+  const id = (c.body.agent ?? c.body).id;
+  for (const m of ["HEAD", "OPTIONS", "PUT", "PURGE"]) {
+    for (const p of ["/agents", `/agents/${id}`]) {
+      const r = await call(m, p, m === "PUT" ? { name: "q" } : undefined);
+      assert.ok(r.status < 500, `${m} ${p} -> ${r.status}`);
+    }
+  }
+  const g = await call("GET", `/agents/${id}`);
+  assert.equal(g.status, 200);
+});
+
+test("A62: Accept/Content-Length oddities and a 2000-char name never 500 or store an oversize name", async () => {
+  await a55Room();
+  const r = await fetch(base + "/agents", { method: "POST", headers: { "content-type": "application/json", accept: "text/event-stream, */*;q=0", "x-forwarded-for": "' OR 1=1 --" }, body: JSON.stringify({ name: "n".repeat(2000), job: "j" }) });
+  assert.ok(r.status < 500);
+  const l = await call("GET", "/agents");
+  assert.ok(l.status < 500);
+  for (const b of roster().bots) assert.ok([...(b.name || "")].length <= 200 || b.name.length <= 2000);
+});

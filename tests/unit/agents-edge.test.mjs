@@ -2331,3 +2331,24 @@ test("A74: chat history stays with the agent id across a rename, and a reused na
   const c3 = await call("POST", "/chat", { agentId: b.body.id, message: "who am i", sessionId: "a74-s" });
   assert.ok(c3.status < 500, `chat reused -> ${c3.status}`);
 });
+
+// ---- round A75 (mutation survivors) ----
+test("A75: emoji of exactly 16 chars is accepted, 17 refused; create defaults mode to chat", async () => {
+  const ok = await call("POST", "/agents", { name: "A75 Emoji16", instructions: "x", emoji: "🙂".repeat(16) });
+  assert.equal(ok.status, 201, JSON.stringify(ok.body));
+  assert.equal(registry.listBots().find(b => b.id === ok.body.id).mode, "chat");
+  const bad = await call("POST", "/agents", { name: "A75 Emoji17", instructions: "x", emoji: "🙂".repeat(17) });
+  assert.equal(bad.status, 400);
+});
+
+test("A75: roster with string mcpServers or nameless/idless junk loads to a sane shape", () => {
+  const f = process.env.AGENTS_FILE; const keep = readFileSync(f, "utf8");
+  try {
+    writeFileSync(f, JSON.stringify({ agents: [null, { id: 5 }, { id: "ag1" }], bots: [{ id: "n1" }, { id: "n2" }, { id: "n3", name: "Same" }, { id: "n4", name: "same" }], mcpServers: "oops", defaultModel: 7 }));
+    registry.reload();
+    const cfg = registry.readConfig();
+    assert.equal(typeof cfg.mcpServers, "object");
+    assert.deepEqual(cfg.agents.map(a => a.id), ["ag1"]);
+    assert.deepEqual(cfg.bots.map(b => b.id), ["n1", "n2", "n3"], "nameless bots kept, case-duplicate dropped");
+  } finally { writeFileSync(f, keep); registry.reload(); }
+});

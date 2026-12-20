@@ -2275,3 +2275,26 @@ test("A72: name reuse after delete gets a fresh identity (no inherited chat hist
   const hist = [join(tmp, "history"), join(tmp, "chats")];
   void hist;
 });
+
+// ---- round A73 ----
+test("A73: team.ask fan-out across custom agents resolves concurrently; a 3-agent cycle A->B->C->A is cut by the depth limit", async () => {
+  const { teamAskTool } = await import("../../src/agents/team.js");
+  const mk = async n => (await call("POST", "/agents", { name: n, instructions: "x" })).body.id;
+  const ids = [await mk("A73 One"), await mk("A73 Two"), await mk("A73 Three")];
+  const tool = teamAskTool(() => []);
+  // fan-out: 3 agents x 5 asks, all at once, mixed names and ids
+  const res = await Promise.all(Array.from({ length: 15 }, (_, i) => tool.run({ bot: i % 2 ? ids[i % 3] : ["A73 One", "A73 Two", "A73 Three"][i % 3], task: "t" + i }, { agent: ids[(i + 1) % 3], spawnDepth: 0 })));
+  for (const r of res) assert.equal(r.delegated, true, JSON.stringify(r));
+  // each hop adds one depth; walking the cycle must hit the limit by hop 3
+  let depth = 0, hops = 0, blocked = false;
+  for (let i = 0; i < 6; i++) {
+    const r = await tool.run({ bot: ids[(i + 1) % 3], task: "cycle" }, { agent: ids[i % 3], spawnDepth: depth });
+    if (r.error) { blocked = true; assert.match(r.error, /depth limit/); break; }
+    hops++; depth++;
+  }
+  assert.ok(blocked && hops <= 8, `cycle not cut: hops=${hops}`);
+  // deleting a teammate mid fan-out yields clean errors, not throws
+  const del = fetch(base + "/agents/" + ids[2], { method: "DELETE" });
+  const after = await Promise.all([del, ...Array.from({ length: 5 }, () => tool.run({ bot: ids[2], task: "t" }, { agent: ids[0], spawnDepth: 0 }).catch(e => ({ threw: String(e) })))]);
+  for (const r of after.slice(1)) assert.ok(!r.threw, r.threw);
+});

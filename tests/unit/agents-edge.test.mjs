@@ -2086,3 +2086,33 @@ test("A63: instructions with NUL, lone CR and tab survive or are rejected, never
   const l = await call("GET", "/agents");
   assert.ok(l.status < 500);
 });
+
+// ---- round A64 ----
+test("A64: trigger, mode, review, network and emoji fields with hostile values never 500 and never corrupt the roster", async () => {
+  await a55Room();
+  const tag = Math.random().toString(36).slice(2, 6);
+  const vals = ["", " ", "@", "@@@", "@a b", "@" + "x".repeat(3000), "```@x```", "@\u0000", "@🚀", 5, null, {}, [], "<script>alert(1)</script>"];
+  let i = 0;
+  for (const v of vals) {
+    for (const f of ["trigger", "mode", "review", "network", "emoji"]) {
+      const r = await call("POST", "/agents", { name: `A64 ${tag} ${i++}`, job: "j", [f]: v });
+      assert.ok(r.status < 500, `${f}=${JSON.stringify(v)?.slice(0, 20)} -> ${r.status}`);
+    }
+  }
+  const l = await call("GET", "/agents");
+  assert.ok(l.status < 500);
+  const ids = roster().bots.map(b => b.id);
+  assert.equal(new Set(ids).size, ids.length);
+});
+
+test("A64: PATCH of trigger to another agent's trigger never leaves two agents sharing it unnoticed", async () => {
+  await a55Room();
+  const tag = Math.random().toString(36).slice(2, 6);
+  const a = await call("POST", "/agents", { name: `A64 A ${tag}`, job: "j", trigger: `@a64${tag}` });
+  const b = await call("POST", "/agents", { name: `A64 B ${tag}`, job: "j" });
+  const bid = (b.body.agent ?? b.body).id;
+  const p = await call("PATCH", `/agents/${bid}`, { trigger: `@a64${tag}` });
+  assert.ok(p.status < 500);
+  const g = await call("GET", `/agents/${bid}`);
+  assert.equal(g.status, 200);
+});

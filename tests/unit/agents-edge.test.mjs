@@ -2496,3 +2496,37 @@ test("A78: rosters missing agents/bots/mcpServers keys or the file itself still 
     assert.equal(roster().bots[0].id, "phoenix");
   } finally { writeFileSync(process.env.AGENTS_FILE, saved); }
 });
+
+// ---- round A79 (rename + name reuse, odd timestamps, rapid PATCHes) ----
+test("A79: rename keeps the id, frees the old name for reuse as a new agent; NaN/odd timestamps and rapid PATCHes stay sane", async () => {
+  const saved = readFileSync(process.env.AGENTS_FILE, "utf8");
+  try {
+    writeFileSync(process.env.AGENTS_FILE, JSON.stringify({ agents: [], bots: [
+      { id: "ts-a", name: "Ts A", job: "a", createdAt: "not-a-date" },
+      { id: "ts-b", name: "Ts B", job: "b", createdAt: null },
+      { id: "ts-c", name: "Ts C", job: "c", createdAt: 1e999 },
+    ] }));
+    let r = await call("GET", "/agents");
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.bots.length, 3);
+    r = await call("POST", "/agents", { name: "Rename Me", instructions: "first life" });
+    assert.equal(r.status, 201);
+    const id = r.body.id || r.body.agent?.id;
+    assert.ok(id);
+    r = await call("PATCH", `/agents/${id}`, { name: "Renamed Away" });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(roster().bots.find(b => b.id === id).name, "Renamed Away");
+    // old name is free: a new agent gets a different id, original untouched
+    r = await call("POST", "/agents", { name: "Rename Me", instructions: "second life" });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    const id2 = r.body.id || r.body.agent?.id;
+    assert.notEqual(id2, id);
+    assert.equal(roster().bots.find(b => b.id === id).instructions, "first life");
+    // rapid repeated PATCHes: last write wins, roster stays valid
+    const rs = await Promise.all(Array.from({ length: 30 }, (_, i) => call("PATCH", `/agents/${id2}`, { job: `job-${i}` })));
+    assert.ok(rs.every(x => x.status === 200), rs.map(x => x.status).join());
+    const final = roster().bots.find(b => b.id === id2).job;
+    assert.match(final, /^job-\d+$/);
+    assert.equal(new Set(roster().bots.map(b => b.id)).size, roster().bots.length);
+  } finally { writeFileSync(process.env.AGENTS_FILE, saved); }
+});

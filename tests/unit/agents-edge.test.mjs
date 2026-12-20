@@ -2139,3 +2139,25 @@ test("A67: idFor falls back to a unique id when 10000 suffixes are taken", async
   assert.ok(!taken.has(id));
   assert.match(id, /^[a-z0-9-]+$/);
 });
+
+// ---- round A68 (mutation testing: survivors of scripts/mutate-agents.mjs) ----
+test("A68: hash ids are pinned (FNV offset) so ids stay stable across releases", () => {
+  return import("../../src/middleware/agents-crud.js").then(({ idFor }) => {
+    assert.equal(idFor("調査係", new Set()), "agent-d93gk7");
+  });
+});
+
+test("A68: DELETE returns {ok:true}; core agents are 403 and flagged core on GET", async () => {
+  const c = await call("POST", "/agents", { name: "A68 Del Me", job: "j" });
+  const id = (c.body.agent ?? c.body).id;
+  const g = await call("GET", `/agents/${id}`);
+  assert.equal(g.body.core, false);
+  const d = await call("DELETE", `/agents/${id}`);
+  assert.equal(d.status, 200);
+  assert.deepEqual(d.body, { ok: true });
+  const coreId = roster().agents[0].id;
+  assert.equal((await call("GET", `/agents/${coreId}`)).body.core, true);
+  const dc = await call("DELETE", `/agents/${coreId}`);
+  assert.equal(dc.status, 403);
+  assert.ok(roster().agents.some(a => a.id === coreId));
+});

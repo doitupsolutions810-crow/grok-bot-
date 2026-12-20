@@ -301,8 +301,8 @@ function renderBots() {
 }
 let editingId = null;
 function editBot(id) {
-  editingId = id;
   const b = id ? allBots.find(x => x.id === id) : null;
+  editingId = b ? id : null;   // a deleted/unknown id opens a blank NEW form, never PATCHes a stale id
   $("dlgTitle").textContent = b ? `Edit ${b.name}` : "New agent";
   $("f_name").value = b ? b.name : "";
   $("f_job").value = b ? (b.job || "") : "";

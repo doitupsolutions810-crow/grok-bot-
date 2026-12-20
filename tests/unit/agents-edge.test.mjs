@@ -2575,3 +2575,11 @@ test("A80: per-agent routes treat ids differing only by case consistently (no cr
     if (upper) assert.equal(upper.job, "upper", "an exact-id agent must not be edited by a differently-cased path");
   } finally { writeFileSync(process.env.AGENTS_FILE, saved); registry.reload(); }
 });
+
+// ---- round A81 (UI form edit-then-cancel / stale id) ----
+test("A81: editBot for an id no longer in the roster opens a blank NEW form and does not keep the stale id (no PATCH to a deleted agent)", () => {
+  const html = readFileSync(new URL("../../public/index.html", import.meta.url), "utf8");
+  const fn = html.slice(html.indexOf("function editBot(id)"), html.indexOf('$("f_save").onclick'));
+  assert.match(fn, /editingId\s*=\s*b\s*\?\s*id\s*:\s*null/, "editingId must be cleared when the agent is gone");
+  assert.doesNotMatch(fn, /^\s*editingId = id;/m);
+});

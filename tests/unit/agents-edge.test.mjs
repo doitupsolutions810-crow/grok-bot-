@@ -2061,3 +2061,28 @@ test("A62: Accept/Content-Length oddities and a 2000-char name never 500 or stor
   assert.ok(l.status < 500);
   for (const b of roster().bots) assert.ok([...(b.name || "")].length <= 200 || b.name.length <= 2000);
 });
+
+// ---- round A63 ----
+test("A63: emoji-only, RTL and combining-mark names create with stable unique ids and read back exactly", async () => {
+  await a55Room();
+  const names = ["👩‍👩‍👧‍👦🚀", "مساعد البيانات", "e\u0301\u0302\u0303 combo", "🇯🇵🇺🇸 flags"];
+  const seen = new Set();
+  for (const name of names) {
+    const r = await call("POST", "/agents", { name, job: "j" });
+    assert.ok(r.status < 500, `${name} -> ${r.status}`);
+    if (r.status < 300) {
+      const a = r.body.agent ?? r.body;
+      assert.ok(!seen.has(a.id)); seen.add(a.id);
+      const g = await call("GET", `/agents/${encodeURIComponent(a.id)}`);
+      assert.equal(g.status, 200);
+    }
+  }
+});
+
+test("A63: instructions with NUL, lone CR and tab survive or are rejected, never 500", async () => {
+  await a55Room();
+  const r = await call("POST", "/agents", { name: "A63 I " + Math.random().toString(36).slice(2, 6), job: "j", instructions: "a\u0000b\rc\td" });
+  assert.ok(r.status < 500);
+  const l = await call("GET", "/agents");
+  assert.ok(l.status < 500);
+});

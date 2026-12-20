@@ -2116,3 +2116,26 @@ test("A64: PATCH of trigger to another agent's trigger never leaves two agents s
   const g = await call("GET", `/agents/${bid}`);
   assert.equal(g.status, 200);
 });
+
+// ---- round A67 (coverage-guided: registry bot upsert/delete, idFor exhaustion) ----
+test("A67: upsertBot merges by id, deleteBot reports truth, roster stays valid", () => {
+  const id = "a67-bot-" + Math.random().toString(36).slice(2, 6);
+  registry.upsertBot({ id, name: "one", job: "x" });
+  registry.upsertBot({ id, job: "y" });
+  const hits = registry.listBots().filter(b => b.id === id);
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].name, "one");
+  assert.equal(hits[0].job, "y");
+  assert.equal(registry.deleteBot(id), true);
+  assert.equal(registry.deleteBot(id), false);
+  assert.ok(!roster().bots.some(b => b.id === id));
+});
+
+test("A67: idFor falls back to a unique id when 10000 suffixes are taken", async () => {
+  const { idFor } = await import("../../src/middleware/agents-crud.js");
+  const taken = new Set(["zed"]);
+  for (let n = 2; n < 10000; n++) taken.add(`zed-${n}`);
+  const id = idFor("zed", taken);
+  assert.ok(!taken.has(id));
+  assert.match(id, /^[a-z0-9-]+$/);
+});

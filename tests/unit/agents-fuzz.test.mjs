@@ -75,65 +75,181 @@ function gens(rnd) {
 const seedIds = new Set((JSON.parse(readFileSync(process.env.AGENTS_FILE, "utf8")).bots || []).map(b => b.id));
 const enc = s => encodeURIComponent(String(s).toWellFormed());
 const cp = s => [...s].length;
-const stats = { created: 0, patched: 0, deleted: 0 };
-async function run(seed, steps, deadline) {
-  const rnd = prng(seed), g = gens(rnd);
-  const tag = `[FUZZ_SEED=${seed}]`;
-  const deleted = new Set(), created = new Map();   // id -> last known
+const stats = { created: 0, patched: 0, deleted: 0, shrunk: 0 };
+const clone = o => JSON.parse(JSON.stringify(o));
+
+// Ops are plain data so a failing sequence can be replayed and shrunk. `ref` selects an
+// existing created id at replay time (ref % count), so removing earlier steps stays valid.
+function genOps(seed, steps) {
+  const rnd = prng(seed), g = gens(rnd), ops = [];
+  for (let i = 0; i < steps; i++) {
+    const k = g.int(10);
+    if (k <= 3) ops.push({ op: "create", route: "/agents", body: g.body(true) });
+    else if (k === 4) ops.push({ op: "create", route: "/bots", body: g.body(true) });
+    else if (k <= 6) ops.push({ op: "patch", ref: g.int(1e6), junk: g.str().slice(0, 20) + "_", body: g.body(false) });
+    else if (k === 7) ops.push({ op: "delete", ref: g.int(1e6), mode: g.int(4), junk: g.pick(["__proto__", "researcher", "../x", "%00", g.str().slice(0, 10) + "_"]) });
+    else if (k === 8) ops.push({ op: "get", ref: g.int(1e6) });
+    else ops.push({ op: "raw", route: g.pick(["/agents", "/bots"]), raw: g.pick(["[]", "null", "5", '"s"', "{", '{"name":', "", '{"name":"a","name":"b","instructions":"x"}']) });
+  }
+  return ops;
+}
+
+// Replays ops against the live router, checking invariants and an in-memory model after every
+// step. Returns null on success or a failure message string.
+async function replay(ops, deadline = Infinity) {
+  const model = new Map();                  // id -> agent as the API last returned it (created ids only)
+  const deleted = new Set();
   let last = "";
-  const req = async (method, path, body, raw) => {
+  const fail = m => `${m} after ${last}`;
+  const call = async (method, path, body, raw) => {
     last = `${method} ${path} ${raw ?? JSON.stringify(body)?.slice(0, 300)}`;
     const r = await fetch(base + path, { method, headers: { "content-type": "application/json" }, body: raw ?? (body === undefined ? undefined : JSON.stringify(body)) });
     const text = await r.text();
-    let json; try { json = JSON.parse(text); } catch { assert.fail(`${tag} non-JSON response ${r.status} to ${last}: ${text.slice(0, 200)}`); }
-    assert.ok(r.status < 500, `${tag} 5xx ${r.status} to ${last}: ${text.slice(0, 300)}`);
+    let json; try { json = JSON.parse(text); } catch { return { err: `non-JSON response ${r.status} to ${last}: ${text.slice(0, 200)}` }; }
+    if (r.status >= 500) return { err: `5xx ${r.status} to ${last}: ${text.slice(0, 300)}` };
     return { status: r.status, body: json };
   };
-  const ids = () => Array.from(created.keys());
-  for (let i = 0; i < steps && Date.now() < deadline; i++) {
-    const op = g.int(10);
-    if (op <= 3) { const r = await req("POST", "/agents", g.body(true)); if (r.status === 201) { stats.created++; created.set(r.body.id, r.body.agent); deleted.delete(r.body.id); } }
-    else if (op === 4) { const r = await req("POST", "/bots", g.body(true)); if (r.status === 201) { stats.created++; created.set(r.body.bot.id, r.body.bot); deleted.delete(r.body.bot.id); } }
-    else if (op <= 6) { const id = ids().length ? g.pick(ids()) : g.str().slice(0, 20) + "_"; const r = await req("PATCH", "/agents/" + enc(id), g.body(false)); if (r.status === 200) { stats.patched++; created.set(id, r.body.agent); } }
-    else if (op === 7) { const id = ids().length && g.int(4) ? g.pick(ids()) : g.pick(["__proto__", "researcher", "../x", "%00", g.str().slice(0, 10) + "_"]); const r = await req("DELETE", "/agents/" + enc(id)); if (r.status === 200) { stats.deleted++; created.delete(id); deleted.add(id); } }
-    else if (op === 8) await req("GET", "/agents/" + enc(ids().length ? g.pick(ids()) : "nope"));
-    else { const raw = g.pick(["[]", "null", "5", '"s"', "{", '{"name":', "", '{"name":"a","name":"b","instructions":"x"}']); await req("POST", g.pick(["/agents", "/bots"]), undefined, raw); }
-    // ---- invariants ----
-    const list = await req("GET", "/agents");
-    assert.equal(list.status, 200, `${tag} GET /agents ${list.status} after ${last}`);
-    const bots = list.body.bots, core = list.body.agents;
-    assert.ok(Array.isArray(bots) && Array.isArray(core), `${tag} bots/agents arrays after ${last}`);
-    assert.ok(bots.length <= 40, `${tag} MAX_AGENTS exceeded (${bots.length}) after ${last}`);
-    const allIds = [...core, ...bots].map(a => a.id);
-    assert.equal(new Set(allIds).size, allIds.length, `${tag} duplicate ids after ${last}`);
-    const names = bots.map(b => b.name.toLowerCase());
-    assert.equal(new Set(names).size, names.length, `${tag} duplicate names after ${last}: ${names}`);
-    for (const b of bots) {
-      if (seedIds.has(b.id)) continue;   // shipped roster entries predate validation
-      assert.match(b.id, /^[A-Za-z0-9_-]+$/, `${tag} unsafe id ${JSON.stringify(b.id)} after ${last}`);
-      for (const [k, lim] of [["name", 64], ["job", 1000], ["instructions", 8000], ["emoji", 16], ["trigger", 16], ["model", 200]]) {
-        assert.equal(typeof b[k], "string", `${tag} ${b.id}.${k} not a string (${JSON.stringify(b[k])?.slice(0, 60)}) after ${last}`);
-        assert.ok(cp(b[k]) <= lim, `${tag} ${b.id}.${k} over limit after ${last}`);
-      }
-      assert.ok(b.name.length > 0 && /[\p{L}\p{N}]/u.test(b.name), `${tag} bad name ${JSON.stringify(b.name)} after ${last}`);
-      assert.ok(Array.isArray(b.tools) && b.tools.every(t => typeof t === "string"), `${tag} ${b.id}.tools bad after ${last}`);
-      assert.equal(typeof b.review, "boolean", `${tag} ${b.id}.review after ${last}`);
-      assert.ok(!/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/.test(b.name + b.job + b.instructions), `${tag} control chars stored in ${b.id} after ${last}`);
+  const listBots = async () => { const l = await call("GET", "/agents"); return l.err ? l : l.status !== 200 ? { err: fail(`GET /agents ${l.status}`) } : l; };
+  let before = await listBots(); if (before.err) return before.err;
+  for (const o of ops) {
+    if (Date.now() > deadline) break;
+    const ids = Array.from(model.keys());
+    let r, kind = o.op, target;
+    if (kind === "create") r = await call("POST", o.route, o.body);
+    else if (kind === "raw") r = await call("POST", o.route, undefined, o.raw);
+    else if (kind === "patch") { target = ids.length ? ids[o.ref % ids.length] : o.junk; r = await call("PATCH", "/agents/" + enc(target), o.body); }
+    else if (kind === "delete") { target = ids.length && o.mode ? ids[o.ref % ids.length] : o.junk; r = await call("DELETE", "/agents/" + enc(target)); }
+    else { target = ids.length ? ids[o.ref % ids.length] : "nope"; r = await call("GET", "/agents/" + enc(target)); }
+    if (r.err) return r.err;
+    if (kind === "raw" && r.status === 201) kind = "create";   // valid-JSON raw bodies can legitimately create
+    const after = await listBots(); if (after.err) return after.err;
+    const bb = before.body.bots, ab = after.body.bots, ac = after.body.agents;
+    // ---- stateful model: compare every response against the roster diff ----
+    const byId = l => new Map(l.map(b => [b.id, b]));
+    const B = byId(bb), A = byId(ab);
+    const same = (id) => JSON.stringify(B.get(id)) === JSON.stringify(A.get(id));
+    if (kind === "create" && r.status === 201) {
+      const a = r.body.agent ?? r.body.bot;
+      if (!a) return fail("201 without agent/bot");
+      if (B.has(a.id)) return fail(`create reused existing id ${a.id}`);
+      if (!A.has(a.id)) return fail(`created ${a.id} missing from roster`);
+      if (JSON.stringify(A.get(a.id)) !== JSON.stringify(a)) return fail(`create response != roster entry for ${a.id}: ${JSON.stringify(a).slice(0, 200)} vs ${JSON.stringify(A.get(a.id)).slice(0, 200)}`);
+      if (ab.length !== bb.length + 1) return fail(`create changed roster size ${bb.length}->${ab.length}`);
+      for (const id of B.keys()) if (!same(id)) return fail(`create silently changed ${id}`);
+      stats.created++; model.set(a.id, a); deleted.delete(a.id);
+    } else if (kind === "patch" && r.status === 200) {
+      const a = r.body.agent;
+      if (!A.has(target) || JSON.stringify(A.get(target)) !== JSON.stringify(a)) return fail(`patch response != roster entry for ${target}`);
+      if (a.id !== target) return fail(`patch changed id ${target} -> ${a.id}`);
+      if (ab.length !== bb.length) return fail("patch changed roster size");
+      for (const id of B.keys()) if (id !== target && !same(id)) return fail(`patch of ${target} silently changed ${id}`);
+      stats.patched++; model.set(target, a);
+    } else if (kind === "delete" && r.status === 200) {
+      if (A.has(target) || !B.has(target)) return fail(`delete ${target} did not remove exactly it`);
+      if (ab.length !== bb.length - 1) return fail("delete removed other agents");
+      for (const id of A.keys()) if (!same(id)) return fail(`delete of ${target} silently changed ${id}`);
+      stats.deleted++; model.delete(target); deleted.add(target);
+    } else {
+      // every other outcome (4xx, GET, raw junk) must leave the roster byte-identical
+      if (JSON.stringify(bb) !== JSON.stringify(ab)) return fail(`status ${r.status} (${kind}) mutated the roster`);
+      if (kind === "get" && r.status === 200 && model.has(target) && JSON.stringify(r.body.agent ?? r.body) !== JSON.stringify(A.get(target)) && !JSON.stringify(r.body).includes(JSON.stringify(A.get(target)).slice(1, 40))) return fail(`GET ${target} differs from roster`);
     }
-    for (const id of deleted) assert.ok(!allIds.includes(id), `${tag} deleted agent ${id} reappeared after ${last}`);
+    // ---- structural invariants ----
+    if (!Array.isArray(ab) || !Array.isArray(ac)) return fail("bots/agents not arrays");
+    if (ab.length > 40) return fail(`MAX_AGENTS exceeded (${ab.length})`);
+    const allIds = [...ac, ...ab].map(a => a.id);
+    if (new Set(allIds).size !== allIds.length) return fail("duplicate ids");
+    const names = ab.map(b => b.name.toLowerCase());
+    if (new Set(names).size !== names.length) return fail(`duplicate names ${names}`);
+    for (const b of ab) {
+      if (seedIds.has(b.id)) continue;
+      if (!/^[A-Za-z0-9_-]+$/.test(b.id)) return fail(`unsafe id ${JSON.stringify(b.id)}`);
+      for (const [k, lim] of [["name", 64], ["job", 1000], ["instructions", 8000], ["emoji", 16], ["trigger", 16], ["model", 200]]) {
+        if (typeof b[k] !== "string") return fail(`${b.id}.${k} not a string (${JSON.stringify(b[k])?.slice(0, 60)})`);
+        if (cp(b[k]) > lim) return fail(`${b.id}.${k} over limit`);
+      }
+      if (!(b.name.length > 0 && /[\p{L}\p{N}]/u.test(b.name))) return fail(`bad name ${JSON.stringify(b.name)}`);
+      if (!(Array.isArray(b.tools) && b.tools.every(t => typeof t === "string"))) return fail(`${b.id}.tools bad`);
+      if (typeof b.review !== "boolean") return fail(`${b.id}.review not boolean`);
+      if (/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/.test(b.name + b.job + b.instructions)) return fail(`control chars stored in ${b.id}`);
+    }
+    for (const id of deleted) if (allIds.includes(id)) return fail(`deleted agent ${id} reappeared`);
     const disk = JSON.parse(readFileSync(process.env.AGENTS_FILE, "utf8"));
-    assert.deepEqual(disk.bots || [], bots, `${tag} roster on disk != GET /agents after ${last}`);
-    for (const id of ids()) if (!allIds.includes(id)) created.delete(id);
+    if (JSON.stringify(disk.bots || []) !== JSON.stringify(ab)) return fail("roster on disk != GET /agents");
+    for (const id of model.keys()) if (!A.has(id)) model.delete(id);
+    before = after;
   }
-  // clean up so the next seed starts empty
-  for (const id of ids()) await req("DELETE", "/agents/" + enc(id));
+  // clean up so the next replay starts from the shipped roster
+  for (const id of model.keys()) await call("DELETE", "/agents/" + enc(id));
+  return null;
 }
 
-test("fuzz: random agent API sequences keep every invariant", { timeout: 60000 }, async () => {
+// Shrinking: drop chunks of steps (ddmin style), then drop body fields, then shorten strings,
+// keeping any candidate that still fails.
+async function shrink(ops, deadline) {
+  const fails = async c => { const m = await replay(c, deadline); await resetRoster(); return m != null; };
+  let cur = ops;
+  for (let n = Math.ceil(cur.length / 2); n >= 1 && Date.now() < deadline; n = n === 1 ? 0 : Math.ceil(n / 2)) {
+    for (let i = 0; i < cur.length && Date.now() < deadline;) {
+      const cand = cur.slice(0, i).concat(cur.slice(i + n));
+      if (cand.length && await fails(cand)) cur = cand; else i += n;
+    }
+  }
+  for (let i = 0; i < cur.length && Date.now() < deadline; i++) {
+    for (const k of Object.keys(cur[i].body || {})) {
+      const c = clone(cur); delete c[i].body[k];
+      if (await fails(c)) cur = c;
+    }
+    for (const k of Object.keys(cur[i].body || {})) {
+      const v = cur[i].body[k];
+      if (typeof v === "string" && v.length > 3) for (const len of [1, 3, Math.floor(v.length / 2)]) {
+        const c = clone(cur); c[i].body[k] = v.slice(0, len);
+        if (await fails(c)) { cur = c; break; }
+      }
+    }
+  }
+  stats.shrunk++;
+  return cur;
+}
+async function resetRoster() {
+  const l = await (await fetch(base + "/agents")).json();
+  for (const b of l.bots) if (!seedIds.has(b.id)) await fetch(base + "/agents/" + enc(b.id), { method: "DELETE" });
+}
+async function fuzzSeed(seed, steps, deadline) {
+  const ops = genOps(seed, steps);
+  const msg = await replay(ops, deadline);
+  if (msg == null) return;
+  await resetRoster();
+  const min = await shrink(ops, Math.max(deadline, Date.now() + 40000));
+  assert.fail(`[FUZZ_SEED=${seed}] ${msg}\n--- minimal repro (${min.length} of ${ops.length} steps) ---\n${JSON.stringify(min, null, 1).slice(0, 4000)}`);
+}
+
+test("fuzz: random agent API sequences keep every invariant and match the model", { timeout: 90000 }, async () => {
   const fixed = [1, 7, 42, 1337, 20261220];
   const seeds = process.env.FUZZ_SEED ? [Number(process.env.FUZZ_SEED)] : [...fixed, Date.now() % 1e9];
   const deadline = Date.now() + 20000, per = Number(process.env.FUZZ_STEPS) || 250;
-  for (const s of seeds) await run(s, per, deadline);
+  for (const s of seeds) await fuzzSeed(s, per, deadline);
   assert.ok(stats.created > 5 && stats.patched > 0, `fuzzer too weak: ${JSON.stringify(stats)}`);
   console.log(`fuzz seeds ${seeds} ${JSON.stringify(stats)}`);
+});
+
+test("fuzz shrinker: reduces a failing sequence to a minimal repro (self-test)", { timeout: 60000 }, async () => {
+  // Prove the shrinker works against a synthetic failure predicate, without touching the router.
+  const ops = genOps(99, 60);
+  const needle = ops[41];
+  const failsWith = c => c.includes(needle);
+  let cur = ops;
+  for (let n = Math.ceil(cur.length / 2); n >= 1; n = n === 1 ? 0 : Math.ceil(n / 2))
+    for (let i = 0; i < cur.length;) { const cand = cur.slice(0, i).concat(cur.slice(i + n)); if (cand.length && failsWith(cand)) cur = cand; else i += n; }
+  assert.deepEqual(cur, [needle]);
+});
+
+// FUZZ_DEEP=1: many fresh random seeds until FUZZ_DEEP_SECONDS (default 240) elapse. Skipped in npm test.
+test("fuzz deep: many fresh seeds", { timeout: 600000, skip: !process.env.FUZZ_DEEP }, async () => {
+  const end = Date.now() + (Number(process.env.FUZZ_DEEP_SECONDS) || 240) * 1000, tried = [];
+  while (Date.now() < end) {
+    const seed = (Math.random() * 2 ** 31) >>> 0; tried.push(seed);
+    await fuzzSeed(seed, 300, end + 60000);
+  }
+  console.log(`::notice title=deep fuzz::${tried.length} seeds clean (${tried.slice(0, 20).join(",")}${tried.length > 20 ? ",…" : ""}) ${JSON.stringify(stats)}`);
 });

@@ -27,6 +27,11 @@ jobs:
       - name: Offline edge-case suite (agents CRUD, custom instructions, ledger, approvals, scheduler)
         run: npm install --no-audit --no-fund && npm test
 
+      - name: Deep agent fuzz (edge-agents only, fresh random seeds, ~4 min)
+        if: github.ref == 'refs/heads/edge-agents'
+        timeout-minutes: 8
+        run: FUZZ_DEEP=1 FUZZ_DEEP_SECONDS=240 node --test --test-name-pattern="fuzz deep" tests/unit/agents-fuzz.test.mjs
+
       - name: Config compatibility check (core + full profile)
         run: |
           docker compose config --quiet

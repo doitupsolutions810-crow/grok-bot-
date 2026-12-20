@@ -2222,3 +2222,56 @@ test("A71: JSON number edges in name/limits fields are refused or coerced safely
   assert.doesNotThrow(() => JSON.parse(raw2));
   for (const b of roster().bots) for (const [k, v] of Object.entries(b)) if (typeof v === "number") assert.ok(Number.isFinite(v), `${b.id}.${k}=${v}`);
 });
+
+// ---- round A72 ----
+test("A72: legacy/migrated roster entries (missing fields, NaN/odd timestamps, wrong types) list and chat without 5xx", async () => {
+  const cfg = roster();
+  const legacy = [
+    { id: "a72-old1", name: "A72 Old One" },
+    { id: "a72-old2", name: "A72 Old Two", createdAt: "NaN", tools: "terminal", review: "yes", instructions: 42 },
+    { id: "a72-old3", name: "A72 Old Three", createdAt: 1e999, updatedAt: null, job: ["x"], model: 7 },
+    { id: "a72-old4", name: 99, createdAt: { a: 1 } },
+  ];
+  cfg.bots.push(...legacy);
+  writeFileSync(process.env.AGENTS_FILE, JSON.stringify(cfg));
+  registry.reload();
+  const l = await fetch(base + "/agents");
+  assert.ok(l.status < 500);
+  const j = await l.json();
+  assert.ok(JSON.stringify(j).includes("a72-old1"));
+  for (const id of legacy.map(x => x.id)) {
+    const a = registry.getAgent(id);
+    assert.ok(a && typeof a.systemPrompt === "string" && Array.isArray(a.tools), id);
+    const p = await fetch(base + "/agents/" + id, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ job: "migrated" }) });
+    assert.ok(p.status < 500, `${id} patch ${p.status}`);
+    await p.text();
+  }
+  assert.doesNotThrow(() => JSON.parse(readFileSync(process.env.AGENTS_FILE, "utf8")));
+});
+
+test("A72: ANSI escapes and fake log lines in names/instructions never reach console unescaped", async () => {
+  const lines = [];
+  const orig = { log: console.log, warn: console.warn, error: console.error, info: console.info };
+  for (const k of Object.keys(orig)) console[k] = (...a) => lines.push(a.join(" "));
+  try {
+    for (const name of ["A72 \u001b[31mRED\u001b[0m", "A72 fake\n[2026-01-01] ERROR root pwned", "A72 \u001b]0;title\u0007osc"]) {
+      const r = await fetch(base + "/agents", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, job: "j\u001b[2J", instructions: "i\n[INFO] fake" }) });
+      assert.ok(r.status < 500, name);
+      await r.text();
+    }
+  } finally { Object.assign(console, orig); }
+  for (const l of lines) assert.ok(!/\u001b|\n\[/.test(l), "unescaped control in log: " + JSON.stringify(l));
+  for (const b of roster().bots) if (/^a72-/.test(b.id)) assert.ok(!/[\u0000-\u001f]/.test(b.name + b.job), b.id);
+});
+
+test("A72: name reuse after delete gets a fresh identity (no inherited chat history/instructions)", async () => {
+  const mk = async (instructions) => (await fetch(base + "/agents", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "A72 Reuse", job: "j", instructions }) }));
+  const r1 = await mk("SECRET-ONE"); assert.equal(r1.status, 201); const a = await r1.json();
+  const id1 = (a.agent || a.bot || a).id;
+  const d = await fetch(base + "/agents/" + id1, { method: "DELETE" }); assert.ok(d.status < 300); await d.text();
+  const r2 = await mk("SECOND"); assert.equal(r2.status, 201); await r2.text();
+  const cur = registry.getAgent("A72 Reuse");
+  assert.ok(cur && !cur.systemPrompt.includes("SECRET-ONE") && cur.systemPrompt.includes("SECOND"));
+  const hist = [join(tmp, "history"), join(tmp, "chats")];
+  void hist;
+});

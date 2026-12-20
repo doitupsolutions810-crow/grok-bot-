@@ -243,6 +243,8 @@ NOT_A_FINDING.push(
   // CI 50238185906: generic advice put on the board as eurekas
   /\b(can|could|should)\s+be\s+(further\s+)?(refined|improved|enhanced|extended)\s+to\s+include\b/i,
   /\bwhich\s+(are|is)\s+crucial\s+for\s+(robustness|reliability|usability|production)\b/i,
+  // CI 50585793538: "A potential edge case could be a function call with multiple arguments, such as `.*\(.*\).*`…"
+  /\b(a|one|another)\s+(potential|possible)\s+edge\s+case\s+(could|might|would|may)\s+be\b/i,
   // CI 50241692001: Microsoft Edge pages read as facts about this system; hypotheticals and directory listings as eurekas
   /\bmicrosoft\s+edge\b|\bedge('s)?\s+(handles|browser|features?)\b/i,
   /\b(test(\s+case)?|scenario|approach)\s+(\w+\s+){0,4}could\s+involve\b/i,

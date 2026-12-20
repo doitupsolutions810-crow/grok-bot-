@@ -2797,3 +2797,20 @@ test("netguard: IPv6 forms that carry a private IPv4, tunnels and reserved range
   for (const bad of ["1::2::3", "::1.2.3.256", "12345::", "1:2:3:4:5:6:7:8:9", "g::1"]) assert.equal(expandV6(bad), null, bad);
   assert.equal(isPrivateIp("not-an-ip"), true);
 });
+
+// ================= round 65: CI 50585793538 — scripts pasted into the team channel after a nudge; "a potential edge case could be" =================
+test("nudgeText shows the call shape from the tool's schema and forbids pasting scripts", async () => {
+  const { nudgeText } = await import("../../src/agents/runtime.js");
+  const offered = [{ name: "node.exec", parameters: { properties: { command: { type: "string" }, timeoutSec: { type: "number" } }, required: ["command"] } },
+    { name: "harness.grep", parameters: { properties: { pattern: {}, dir: {} }, required: ["pattern"] } }];
+  const t = nudgeText(["node.exec"], offered);
+  assert.match(t, /did not call it/);
+  assert.match(t, /node\.exec \{"command":"…"\}/);
+  assert.match(t, /Do not paste code or scripts/);
+  assert.match(nudgeText(["node.exec", "harness.grep"], offered), /harness\.grep \{"pattern":"…"\}/);
+  assert.match(nudgeText(["skill.load"], []), /^You described using skill\.load but did not call it\. If you need it, call the tool now as a real tool call\. Do not/);
+});
+test("isFinding: 'a potential edge case could be…' is a guess, not a discovery", async () => {
+  const D = await import("../../src/agents/dialogue.js");
+  assert.equal(D.isFinding("A potential edge case could be a function call with multiple arguments, such as `.*\\(.*\\).*`, which could indicate incorrect usage of a function."), false);
+});

@@ -99,6 +99,20 @@ export function inlineCall(content, available) {
 
 // Offered tools the text says it is calling ("team.say: ...", "I'll use the team.ask function",
 // "call web.search(...)") without a real call. Mentions in passing are not counted.
+// CI 50585793538: after a plain nudge net-scout and grok-main pasted a whole JS/Python script into the team
+// channel ("Here is the final step to run the script using `node.exec`: …") instead of calling it. The nudge
+// now shows the exact call shape from the tool's own schema and says not to paste code.
+export function nudgeText(named, offered = []) {
+  const shapes = named.slice(0, 2).filter(n => offered.some(x => x.name === n)).map(n => {
+    const t = offered.find(x => x.name === n);
+    const req = t?.parameters?.required?.length ? t.parameters.required : Object.keys(t?.parameters?.properties || {}).slice(0, 2);
+    return `${n} ${JSON.stringify(Object.fromEntries(req.map(k => [k, "…"])))}`;
+  });
+  return `You described using ${named.join(", ")} but did not call it. If you need it, call the tool now as a real tool call` +
+    (shapes.length ? ` (${shapes.join("; ")})` : "") + ". Do not paste code or scripts into your answer: a script only runs when you call the tool with it. " +
+    "Otherwise give your final answer without describing tool calls.";
+}
+
 export function narratedTools(content, offered) {
   const text = String(content || "");
   if (!text) return [];
@@ -191,7 +205,7 @@ export async function runAgent(agent, userMessage, tools, opts = {}) {
         if (named.length && !nudged && step < maxSteps - 1) {
           nudged = true;
           messages.push({ role: "assistant", content: String(reply.content) },
-            { role: "user", content: `You described using ${named.join(", ")} but did not call it. If you need it, call the tool now; otherwise give your final answer without describing tool calls.` });
+            { role: "user", content: nudgeText(named, offered) });
           lattice.record("thought", { agent: ctx.agent, runId: opts.runId, text: `(nudged: described ${named.join(", ")} without calling it)` });
           continue;
         }

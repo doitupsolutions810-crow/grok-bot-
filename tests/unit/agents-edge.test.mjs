@@ -2530,3 +2530,48 @@ test("A79: rename keeps the id, frees the old name for reuse as a new agent; NaN
     assert.equal(new Set(roster().bots.map(b => b.id)).size, roster().bots.length);
   } finally { writeFileSync(process.env.AGENTS_FILE, saved); }
 });
+
+// ---- round A80 (crash-recovery of roster writes, ids differing only by case) ----
+test("A80: a leftover half-written tmp file never leaks into the roster; torn main file falls back to last good, never a mix", async () => {
+  const saved = readFileSync(process.env.AGENTS_FILE, "utf8");
+  try {
+    let r = await call("POST", "/agents", { name: "Crash Probe", instructions: "survive" });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    const id = r.body.id || r.body.agent?.id;
+    const good = readFileSync(process.env.AGENTS_FILE, "utf8");
+    // simulated crash after the tmp write began but before rename: stale tmp with a torn payload
+    writeFileSync(`${process.env.AGENTS_FILE}.tmp-${process.pid}`, good.slice(0, good.length >> 1));
+    r = await call("POST", "/agents", { name: "After Crash", instructions: "next" });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    const ids = roster().bots.map(b => b.id);
+    assert.ok(ids.includes(id) && ids.includes(r.body.id || r.body.agent?.id));
+    // torn main file at many cut points: reads serve the last good roster in full
+    const full = readFileSync(process.env.AGENTS_FILE, "utf8");
+    const expect = JSON.stringify(roster().bots.map(b => b.id));
+    for (const cut of [1, 7, full.length >> 2, full.length >> 1, full.length - 2]) {
+      writeFileSync(process.env.AGENTS_FILE, full.slice(0, cut)); registry.reload();
+      const g = await call("GET", "/agents");
+      assert.equal(g.status, 200, `cut ${cut}: ${JSON.stringify(g.body).slice(0, 200)}`);
+      assert.equal(JSON.stringify(g.body.bots.map(b => b.id)), expect, `cut ${cut}`);
+    }
+    writeFileSync(process.env.AGENTS_FILE, full); registry.reload();
+  } finally { writeFileSync(process.env.AGENTS_FILE, saved); registry.reload(); }
+});
+
+test("A80: per-agent routes treat ids differing only by case consistently (no cross-agent hit, no 5xx)", async () => {
+  const saved = readFileSync(process.env.AGENTS_FILE, "utf8");
+  try {
+    writeFileSync(process.env.AGENTS_FILE, JSON.stringify({ agents: [], bots: [
+      { id: "case-x", name: "Case X", job: "lower" },
+      { id: "Case-X", name: "Case X Upper Twin", job: "upper" },
+    ] })); registry.reload();
+    for (const [m, p, b] of [["PATCH", "/agents/CASE-X", { job: "hit" }], ["DELETE", "/agents/cAsE-x"], ["PATCH", "/agents/case-x", { job: "ok" }]]) {
+      const r = await call(m, p, b);
+      assert.ok(r.status < 500, `${m} ${p} -> ${r.status} ${JSON.stringify(r.body)}`);
+    }
+    const bots = roster().bots;
+    assert.equal(new Set(bots.map(b => b.id)).size, bots.length);
+    const upper = bots.find(b => b.id === "Case-X");
+    if (upper) assert.equal(upper.job, "upper", "an exact-id agent must not be edited by a differently-cased path");
+  } finally { writeFileSync(process.env.AGENTS_FILE, saved); registry.reload(); }
+});

@@ -92,3 +92,57 @@ test("load: hundreds of agents — create, list, look up, rename, patch, delete 
   assert.ok(grew < 300, `heap grew ${grew.toFixed(0)}MB`);
   console.log(`load N=${N} maxOpMs=${maxMs} listMs=${list.ms} heapGrowMB=${grew.toFixed(0)}`);
 });
+
+// ---- round A70: soak across a registry restart ----
+test("soak: thousands of mixed ops across a mid-run registry reload, stable latency and memory", { timeout: 150000 }, async () => {
+  const OPS = Number(process.env.SOAK_OPS) || 2000;
+  let seed = Number(process.env.SOAK_SEED) || 1234567;
+  const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
+  const model = new Map(); // id -> instructions
+  const base0 = roster().bots.length;
+  const lat = [];
+  const timed = async (...a) => { const r = await call(...a); lat.push(r.ms); return r; };
+  const heapStart = () => { global.gc?.(); return process.memoryUsage().heapUsed; };
+  const h0 = heapStart();
+  let n = 0;
+  for (let op = 0; op < OPS; op++) {
+    if (op === Math.floor(OPS / 2)) registry.reload(); // simulated restart: drop cache, re-read disk
+    const ids = [...model.keys()];
+    const x = rnd();
+    if (x < 0.4 || !ids.length) {
+      const name = `Soak ${nameOf(n)} ${n++}`;
+      const r = await timed("POST", "/agents", { name, instructions: `i${n}` });
+      assert.equal(r.status, 201, `seed ${seed} op ${op}: ${JSON.stringify(r.body)}`);
+      model.set(r.body.id, `i${n}`);
+    } else if (x < 0.7) {
+      const id = ids[Math.floor(rnd() * ids.length)];
+      const ins = `p${op}`;
+      const r = await timed("PATCH", `/agents/${encodeURIComponent(id)}`, { instructions: ins });
+      assert.equal(r.status, 200, `op ${op}: ${JSON.stringify(r.body)}`);
+      model.set(id, ins);
+    } else if (x < 0.85) {
+      const id = ids[Math.floor(rnd() * ids.length)];
+      const r = await timed("DELETE", `/agents/${encodeURIComponent(id)}`);
+      assert.ok(r.status < 300, `op ${op} delete ${r.status}`);
+      model.delete(id);
+    } else {
+      const r = await timed("GET", "/agents");
+      assert.equal(r.status, 200);
+    }
+  }
+  registry.reload();
+  const disk = roster().bots;
+  assert.equal(disk.length, base0 + model.size, "lost or extra writes after soak");
+  for (const [id, ins] of model) {
+    const b = disk.find(b => b.id === id);
+    assert.ok(b, `missing ${id}`);
+    assert.equal(b.instructions, ins, `stale instructions for ${id}`);
+  }
+  assert.equal(new Set(disk.map(b => b.id)).size, disk.length, "duplicate ids");
+  const q = a => { const h = lat.slice(Math.floor(lat.length * a[0]), Math.floor(lat.length * a[1])).sort((p, q) => p - q); return h[Math.floor(h.length * 0.95)] || 0; };
+  const early = q([0, 0.25]), late = q([0.75, 1]);
+  assert.ok(late < Math.max(500, early * 20), `latency degraded: p95 early ${early}ms late ${late}ms`);
+  const grew = (heapStart() - h0) / 1048576;
+  assert.ok(grew < 300, `heap grew ${grew.toFixed(1)}MB`);
+  console.log(`::notice::soak ${OPS} ops seed ${seed} p95 early ${early}ms late ${late}ms heap +${grew.toFixed(1)}MB agents ${model.size}`);
+});

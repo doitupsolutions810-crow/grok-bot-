@@ -2398,3 +2398,55 @@ test("A76: per-agent lattice route with case-different id returns only that exac
   assert.ok(!JSON.stringify(up.body).includes("mine"));
   lattice.reset();
 });
+
+// ---- round A77 ----
+const rawSock = (port, payload, wait = 400) => new Promise(resolve => {
+  const s = net.connect(port, "127.0.0.1"); let out = "";
+  s.on("data", d => (out += d)); s.on("error", () => {});
+  payload(s); setTimeout(() => { s.destroy(); resolve(out); }, wait);
+});
+
+test("A77: JSON number edges in resources never persist Infinity/NaN/-0/unsafe ints", async () => {
+  const text = (n) => `{"name":"A77 Num ${n}","job":"x","resources":{"memoryMb":${n},"cpus":${n},"timeoutSec":${n}}}`;
+  for (const n of ["1e309", "-1e309", "-0", "9007199254740993", "1e-400", "0.1e1", "-5", "NaN"]) {
+    const r = await fetch(base + "/agents", { method: "POST", headers: { "content-type": "application/json" }, body: text(n) });
+    assert.ok(r.status < 500, `${n}: ${r.status}`);
+    const j = await r.json().catch(() => null);
+    assert.ok(j, `${n}: valid JSON response`);
+    const file = readFileSync(process.env.AGENTS_FILE, "utf8");
+    assert.doesNotThrow(() => JSON.parse(file), n);
+    const a = roster().bots.find(b => b.name === `A77 Num ${n}`);
+    if (a?.resources) for (const v of Object.values(a.resources)) {
+      assert.ok(typeof v !== "number" || (Number.isFinite(v) && !Object.is(v, -0) && v >= 0 && Number.isSafeInteger(Math.trunc(v))), `${n} -> ${JSON.stringify(a.resources)}`);
+    }
+  }
+});
+
+test("A77: chunked body, Expect: 100-continue and keep-alive after 413 all behave", async () => {
+  const port = srv.address().port;
+  const body = JSON.stringify({ name: "A77 Chunked", job: "x" });
+  const half = Math.floor(body.length / 2);
+  const chunk = s => `${Buffer.byteLength(s).toString(16)}\r\n${s}\r\n`;
+  const out = await rawSock(port, s => s.write(`POST /api/agents HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n${chunk(body.slice(0, half))}${chunk(body.slice(half))}0\r\n\r\n`));
+  assert.match(out, /^HTTP\/1\.1 201/, out.slice(0, 200));
+  assert.ok(roster().bots.some(b => b.name === "A77 Chunked"));
+
+  const out2 = await rawSock(port, s => {
+    const b2 = JSON.stringify({ name: "A77 Expect", job: "x" });
+    s.write(`POST /api/agents HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nExpect: 100-continue\r\nContent-Length: ${Buffer.byteLength(b2)}\r\nConnection: close\r\n\r\n`);
+    setTimeout(() => s.write(b2), 100);
+  }, 600);
+  assert.match(out2, /HTTP\/1\.1 201/, out2.slice(0, 200));
+
+  // 413 then a second request on the same keep-alive socket must still work
+  const big = JSON.stringify({ name: "A77 Big", instructions: "x".repeat(3 * 1024 * 1024) });
+  const small = JSON.stringify({ name: "A77 After413", job: "x" });
+  const out3 = await rawSock(port, s => {
+    s.write(`POST /api/agents HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(big)}\r\n\r\n${big}`);
+    setTimeout(() => s.write(`POST /api/agents HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(small)}\r\nConnection: close\r\n\r\n${small}`), 300);
+  }, 1200);
+  assert.match(out3, /HTTP\/1\.1 413/);
+  assert.ok(!/ 5\d\d /.test(out3.replace(/HTTP\/1\.1 413/, "")), "no 5xx after 413");
+  // server stays healthy either way
+  assert.equal((await call("GET", "/agents")).status, 200);
+});

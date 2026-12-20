@@ -2780,3 +2780,20 @@ test("harness.grep finds words in the source, keeps the deny list, and never rea
   const { _always } = await import("../../src/agents/runtime.js");
   assert.ok(_always.has("harness.grep"));
 });
+
+// ================= round 64: CI 50367161978 — the council (via harness.grep) chose assertPublicUrl; probing it found IPv6 SSRF gaps =================
+test("netguard: IPv6 forms that carry a private IPv4, tunnels and reserved ranges are blocked; public ones pass", async () => {
+  const { assertPublicUrl, expandV6, isPrivateIp } = await import("../../src/tools/netguard.js");
+  const prev = process.env.WEB_ALLOW_PRIVATE; delete process.env.WEB_ALLOW_PRIVATE;
+  try {
+    for (const u of ["http://[::127.0.0.1]/", "http://[::7f00:1]/", "http://[2002:7f00:1::]/", "http://[2002:a9fe:a9fe::]/",
+      "http://[2001:0:4136:e378:8000:63bf:80ff:fffe]/", "http://[::ffff:0:7f00:1]/", "http://[0::ffff:127.0.0.1]/", "http://[100::1]/",
+      "http://[2001:db8::1]/", "http://[fec0::1]/", "http://[::]/", "http://[::1]/", "http://[64:ff9b:1::a00:1]/", "http://metadata.google.internal./"])
+      await assert.rejects(assertPublicUrl(u), /private address/, u);
+    for (const ip of ["8.8.8.8", "::ffff:8.8.8.8", "2002:808:808::", "2606:4700:4700::1111"]) assert.equal(isPrivateIp(ip), false, ip);
+  } finally { if (prev !== undefined) process.env.WEB_ALLOW_PRIVATE = prev; }
+  assert.deepEqual(expandV6("::ffff:127.0.0.1"), [0, 0, 0, 0, 0, 0xffff, 0x7f00, 1]);
+  assert.deepEqual(expandV6("2002:7f00:1::"), [0x2002, 0x7f00, 1, 0, 0, 0, 0, 0]);
+  for (const bad of ["1::2::3", "::1.2.3.256", "12345::", "1:2:3:4:5:6:7:8:9", "g::1"]) assert.equal(expandV6(bad), null, bad);
+  assert.equal(isPrivateIp("not-an-ip"), true);
+});

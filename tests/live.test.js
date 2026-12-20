@@ -108,6 +108,37 @@ const results = [
     return `${created.id} answered by name (${/^\W*owl\b/i.test(res.answer) ? "followed" : "did not follow"} its instruction): ${res.answer.slice(0, 80)}`;
   }),
 
+  await test("many named custom agents on the live stack: create 50, look up, chat by name, delete all", async () => {
+    const stamp = Date.now().toString(36), ids = [];
+    const names = ["Агент", "調査係", "Scout", "وكيل", "Éclair"];
+    try {
+      for (let i = 0; i < 50; i += 10) {
+        const batch = await Promise.all(Array.from({ length: 10 }, (_, k) => post("/agents", { name: `${names[(i + k) % 5]} ${stamp} ${i + k}`, instructions: `You are helper ${i + k}. Keep replies to one sentence.` }).then(j)));
+        for (const c of batch) { if (!c.ok) throw new Error(`create failed: ${JSON.stringify(c)}`); ids.push(c.id); }
+      }
+      if (new Set(ids).size !== 50) throw new Error("duplicate ids among 50 parallel creates");
+      const t0 = Date.now();
+      const list = await fetch(`${BASE}/api/agents`).then(j);
+      const listMs = Date.now() - t0;
+      const have = new Set((list.bots || []).map(b => b.id));
+      const missing = ids.filter(id => !have.has(id));
+      if (missing.length) throw new Error(`${missing.length} agents missing from the roster`);
+      if (listMs > 3000) throw new Error(`list took ${listMs}ms with 50 agents`);
+      // chat with two by name; a slow or empty model answer is not a failure of this test
+      let answered = 0;
+      for (const k of [3, 41]) {
+        const res = await post("/chat", { agentId: `${names[k % 5]} ${stamp} ${k}`, message: "Say hi in one word." }).then(j).catch(() => ({}));
+        if (res.answer) answered++;
+        else if (res.error && !/timed out/i.test(res.error)) throw new Error(`chat by name failed: ${JSON.stringify(res).slice(0, 200)}`);
+      }
+      return `50 agents created in parallel, listed in ${listMs}ms, ${answered}/2 chats answered by name`;
+    } finally {
+      await Promise.all(ids.map(id => fetch(`${BASE}/api/agents/${id}`, { method: "DELETE" }).catch(() => {})));
+      const left = await fetch(`${BASE}/api/agents`).then(j).catch(() => ({ bots: [] }));
+      if ((left.bots || []).some(b => ids.includes(b.id))) throw new Error("some of the 50 agents were not deleted");
+    }
+  }),
+
   await test("squad mode: real parallel workers", async () => {
     const res = await post("/chat", {
       mode: "squad",

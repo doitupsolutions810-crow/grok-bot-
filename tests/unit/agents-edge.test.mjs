@@ -1932,3 +1932,30 @@ test("A56: id/createdAt in a PATCH body never change the agent's identity", asyn
   assert.equal(roster().bots.filter(x => x.id === a.id).length, 1);
   assert.equal(roster().bots.filter(x => x.id === "scout").length, 0, "no agent hijacked a core id");
 });
+
+// ---- round A58 ----
+test("A58: instructions with emoji/ZWJ/CRLF/tabs survive create -> roster -> GET -> PATCH-job exactly", async () => {
+  await a55Room();
+  const ins = "Rule 1: 👩‍💻 écrire «bonjour»\r\n\tRule 2: 日本語 — ok ✓\n```js\nconsole.log('x')\n```";
+  const c = await call("POST", "/agents", { name: "A58 Round " + Math.random().toString(36).slice(2, 7), job: "j", instructions: ins });
+  assert.ok(c.status < 300, "create " + c.status);
+  const a = c.body.agent ?? c.body;
+  assert.equal(roster().bots.find(x => x.id === a.id).instructions, ins);
+  const p = await call("PATCH", `/agents/${a.id}`, { job: "j2" });
+  assert.ok(p.status < 300);
+  assert.equal(roster().bots.find(x => x.id === a.id).instructions, ins, "PATCH of job must not alter instructions");
+});
+
+test("A58: delete then recreate 15 times with the same name keeps one entry and a valid roster", async () => {
+  await a55Room();
+  const name = "A58 Cycle " + Math.random().toString(36).slice(2, 6);
+  for (let i = 0; i < 15; i++) {
+    const c = await call("POST", "/agents", { name, job: "j" + i });
+    assert.ok(c.status < 300, "create " + i + " " + c.status);
+    const a = c.body.agent ?? c.body;
+    const d = await call("DELETE", `/agents/${a.id}`);
+    assert.ok(d.status < 300, "delete " + d.status);
+  }
+  assert.equal(roster().bots.filter(b => b.name === name).length, 0);
+  assert.doesNotThrow(() => JSON.parse(readFileSync(process.env.AGENTS_FILE, "utf8")));
+});

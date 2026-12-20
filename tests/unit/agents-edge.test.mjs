@@ -2013,3 +2013,27 @@ test("A60: instructions with a fake closing marker and role headers stay one str
   assert.equal(roster().bots.find(x => x.id === a.id).instructions, job);
   assert.ok(got);
 });
+
+// ---- round A61 ----
+test("A61: percent-encoded ids (%2F, %00, double-encoded) and query strings on /agents/:id never 5xx", async () => {
+  await a55Room();
+  for (const p of ["/agents/%2e%2e%2fx", "/agents/%00", "/agents/%252e%252e", "/agents/x?__proto__=1&a[]=2", "/agents/%E0%A4%A"]) {
+    for (const m of ["GET", "PATCH", "DELETE"]) {
+      const r = await call(m, p, m === "PATCH" ? { name: "z" } : undefined);
+      assert.ok(r.status < 500, `${m} ${p} -> ${r.status}`);
+    }
+  }
+});
+
+test("A61: model override empty, non-string or nonexistent is rejected or harmless; 12 parallel creates keep unique ids", async () => {
+  await a55Room();
+  for (const model of ["", " ", 5, null, "no/such:model", "x".repeat(5000)]) {
+    const r = await call("POST", "/agents", { name: "A61 M " + Math.random().toString(36).slice(2, 7), job: "j", model });
+    assert.ok(r.status < 500, `model ${String(model).slice(0, 10)} -> ${r.status}`);
+  }
+  const tag = Math.random().toString(36).slice(2, 6);
+  const rs = await Promise.all(Array.from({ length: 12 }, (_, i) => call("POST", "/agents", { name: `A61 P ${tag} ${i}`, job: "j" })));
+  rs.forEach(r => assert.ok(r.status < 500));
+  const ids = roster().bots.map(b => b.id);
+  assert.equal(new Set(ids).size, ids.length);
+});

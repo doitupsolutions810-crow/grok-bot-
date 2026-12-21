@@ -2,7 +2,7 @@
 // Teammates created in the console are written here and hot-reloaded, so every
 // subsystem (router, team dispatch, spawn) sees the same live roster.
 
-import { readFileSync, writeFileSync, renameSync, existsSync, copyFileSync } from "node:fs";
+import { readFileSync, writeFileSync, renameSync, existsSync, copyFileSync, unlinkSync } from "node:fs";
 
 const FILE = () => process.env.AGENTS_FILE || "/app/config/agents.json";
 
@@ -45,8 +45,17 @@ export function readConfig() {
 }
 export function writeConfig(cfg) {
   const tmp = `${FILE()}.tmp-${process.pid}`;
-  writeFileSync(tmp, JSON.stringify(cfg, null, 2));
-  renameSync(tmp, FILE());
+  try {
+    writeFileSync(tmp, JSON.stringify(cfg, null, 2));
+    renameSync(tmp, FILE());
+  } catch (e) {
+    // a failed save must not litter tmp files, and the error must not leak server paths to API clients
+    try { unlinkSync(tmp); } catch {}
+    console.error(`[registry] could not save roster: ${e.message}`);
+    const err = new Error(`could not save the agent roster (${e.code || "write failed"})`);
+    err.status = 500; err.code = e.code;
+    throw err;
+  }
   lastGood = structuredClone(cfg);   // a torn file later must fall back to what we just wrote, not an older read
   reload();
 }

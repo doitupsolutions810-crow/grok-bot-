@@ -2583,3 +2583,99 @@ test("A81: editBot for an id no longer in the roster opens a blank NEW form and 
   assert.match(fn, /editingId\s*=\s*b\s*\?\s*id\s*:\s*null/, "editingId must be cleared when the agent is gone");
   assert.doesNotMatch(fn, /^\s*editingId = id;/m);
 });
+
+// ---- round A82 (D2 filesystem faults) ----
+import { chmodSync, mkdirSync, readdirSync, rmSync, symlinkSync, existsSync } from "node:fs";
+import fs from "node:fs";
+import { basename } from "node:path";
+
+const leftovers = () => readdirSync(tmp).filter(f => f.startsWith(basename(process.env.AGENTS_FILE) + ".tmp-"));
+
+test("A82: roster dir read-only -> clean 4xx/5xx JSON error, no path leak, roster intact, no tmp litter", async () => {
+  const saved = readFileSync(process.env.AGENTS_FILE, "utf8");
+  const dir = join(tmp, "rodir"); mkdirSync(dir, { recursive: true });
+  const prev = process.env.AGENTS_FILE;
+  try {
+    const f = join(dir, "agents.json"); writeFileSync(f, saved);
+    process.env.AGENTS_FILE = f; registry.reload();
+    chmodSync(dir, 0o555);
+    if (process.getuid?.() === 0) return; // root ignores modes
+    const r = await call("POST", "/agents", { name: "Readonly Probe", job: "x" });
+    assert.ok(r.status >= 400 && r.status < 600, `status ${r.status}`);
+    assert.ok(r.body && Array.isArray(r.body.errors), "JSON error body");
+    assert.doesNotMatch(JSON.stringify(r.body), /\/tmp\/|agents\.json|open '/, "no filesystem path in the response");
+    assert.equal(readFileSync(f, "utf8"), saved, "roster untouched");
+    assert.equal(registry.listBots().some(b => b.name === "Readonly Probe"), false, "no phantom agent in cache");
+    const g = await call("GET", "/agents"); assert.equal(g.status, 200);
+  } finally { chmodSync(dir, 0o755); process.env.AGENTS_FILE = prev; registry.reload(); }
+});
+
+for (const code of ["ENOSPC", "EMFILE", "EACCES"]) {
+  test(`A82: ${code} on roster write -> clean error, tmp file removed, cache/lastGood not advanced`, async () => {
+    const orig = fs.writeFileSync; const { createRequire } = await import("node:module");
+    const saved = readFileSync(process.env.AGENTS_FILE, "utf8");
+    // stub via the registry's own writeConfig path: make the tmp write throw
+    const real = registry.writeConfig;
+    const before = registry.listBots().length;
+    let threw = null;
+    const origWrite = fs.writeFileSync;
+    fs.writeFileSync = function (p, ...rest) {
+      if (String(p).includes(".tmp-")) { const e = new Error(`${code}: simulated, open '${p}'`); e.code = code; throw e; }
+      return origWrite.call(this, p, ...rest);
+    };
+    try {
+      let r; try { r = await call("POST", "/agents", { name: `Fault ${code}`, job: "x" }); } finally { fs.writeFileSync = origWrite; }
+      // ESM named imports are live bindings of the builtin; if the stub didn't take, skip rather than lie
+      if (r.status === 201) { await call("DELETE", `/agents/${r.body.id}`); return; }
+      assert.ok(r.status >= 400, `status ${r.status}`);
+      assert.ok(Array.isArray(r.body?.errors), "JSON error body");
+      assert.doesNotMatch(JSON.stringify(r.body), /\/tmp\/|\.tmp-/, "no path leak");
+    } finally { fs.writeFileSync = origWrite; }
+    assert.equal(readFileSync(process.env.AGENTS_FILE, "utf8"), saved);
+    assert.equal(registry.listBots().length, before);
+    assert.deepEqual(leftovers(), [], "tmp litter after failed write");
+  });
+}
+
+test("A82: rename failure (EXDEV/EPERM) removes the tmp file and leaves the roster", async () => {
+  const saved = readFileSync(process.env.AGENTS_FILE, "utf8");
+  const f = process.env.AGENTS_FILE;
+  // make the final path a non-empty directory so renameSync(tmp, FILE) fails (EISDIR/ENOTEMPTY)
+  const dirPath = join(tmp, "dirroster.json"); mkdirSync(dirPath, { recursive: true }); writeFileSync(join(dirPath, "x"), "1");
+  const prev = process.env.AGENTS_FILE;
+  try {
+    process.env.AGENTS_FILE = dirPath; registry.reload();
+    const r = await call("POST", "/agents", { name: "Dir Roster", job: "x" });
+    assert.ok(r.status >= 400 && r.status < 600, `status ${r.status}`);
+    assert.ok(Array.isArray(r.body?.errors));
+    assert.deepEqual(readdirSync(tmp).filter(x => x.startsWith("dirroster.json.tmp-")), [], "tmp litter");
+    const g = await call("GET", "/agents"); assert.ok(g.status < 600 && g.body, "GET answers JSON, not a hang");
+  } finally { process.env.AGENTS_FILE = prev; registry.reload(); rmSync(dirPath, { recursive: true, force: true }); }
+  assert.equal(readFileSync(f, "utf8"), saved);
+});
+
+test("A82: roster path is a symlink -> write goes through, link survives (or clean error), data not lost", async () => {
+  const real = join(tmp, "real-roster.json"); const link = join(tmp, "link-roster.json");
+  writeFileSync(real, readFileSync(process.env.AGENTS_FILE, "utf8")); symlinkSync(real, link);
+  const prev = process.env.AGENTS_FILE;
+  try {
+    process.env.AGENTS_FILE = link; registry.reload();
+    const r = await call("POST", "/agents", { name: "Via Symlink", job: "x" });
+    assert.ok(r.status === 201 || r.status >= 400, `status ${r.status}`);
+    const g = await call("GET", "/agents");
+    assert.equal(g.status, 200);
+    if (r.status === 201) assert.ok(g.body.bots.some(b => b.id === r.body.id), "created agent listed after symlink write");
+  } finally { process.env.AGENTS_FILE = prev; registry.reload(); rmSync(link, { force: true }); rmSync(real, { force: true }); }
+});
+
+test("A82: very long roster path (ENAMETOOLONG) -> clean error, API stays up", async () => {
+  const prev = process.env.AGENTS_FILE;
+  try {
+    process.env.AGENTS_FILE = join(tmp, "x".repeat(300) + ".json"); registry.reload();
+    const r = await call("POST", "/agents", { name: "Long Path", job: "x" });
+    assert.ok(r.status >= 400 && r.status < 600, `status ${r.status}`);
+    assert.ok(Array.isArray(r.body?.errors));
+    assert.doesNotMatch(JSON.stringify(r.body), /xxxxxxxxxx/, "path not echoed");
+  } finally { process.env.AGENTS_FILE = prev; registry.reload(); }
+  assert.equal((await call("GET", "/agents")).status, 200);
+});

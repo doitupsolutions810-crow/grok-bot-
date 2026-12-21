@@ -247,6 +247,10 @@ NOT_A_FINDING.push(
   /\b(a|one|another)\s+(potential|possible)\s+edge\s+case\s+(could|might|would|may)\s+be\b/i,
   // CI 50591046089: net-scout (0 tool calls) "The user interface for creating agents... is intuitive and straightforward, with no immediate issues."
   /\b(intuitive|user[\s-]?friendly)\b/i,
+  // CI 50594114303: grok-main posted the web.search guard's own hint as a eureka:
+  // "This system's edge cases can be found in its own source code, which we can search directly."
+  /\b(edge\s+cases?|bugs?|answers?)\b[^.]{0,40}\bcan\s+be\s+found\s+in\s+(its|the|our)\s+(own\s+)?(source|code)/i,
+  /\b(the\s+)?src\b[^.]{0,30}\bcontains\s+the\s+core\s+functionality\b/i,
   /\b(straightforward|seamless)\b[^.]{0,80}\bno\s+(immediate\s+)?(issues|problems)\b/i,
   // a terminal echo read as proof about a feature: "...supports basic command execution", "can execute basic shell commands"
   /\b(supports?|can\s+execute|appears\s+to\s+support)\s+basic\s+(shell\s+)?commands?(\s+execution)?\b/i,

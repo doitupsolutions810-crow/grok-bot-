@@ -2853,3 +2853,29 @@ test("isFinding: UI praise and a terminal echo read as a feature are not discove
     "I've identified that the custom instructions feature supports basic command execution.",
     "The custom instructions feature appears to support basic command execution, which is crucial for testing the feature's robustness."]) assert.equal(D.isFinding(s), false, s);
 });
+
+// ================= round 68: CI 50594114303 — harness.grep on "src/tests" failed twice; the guard's hint came back as a eureka =================
+test("harness: a missing path resolves to the one it can only mean, or names what exists", async () => {
+  const fs = await import("node:fs"), os = await import("node:os"), path = await import("node:path");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "hrel-"));
+  fs.mkdirSync(path.join(root, "src", "agents"), { recursive: true }); fs.mkdirSync(path.join(root, "tests", "unit"), { recursive: true });
+  fs.writeFileSync(path.join(root, "src", "agents", "a.js"), "// edge case: empty roster\n");
+  fs.writeFileSync(path.join(root, "tests", "unit", "t.mjs"), "// edge case: unicode name\n");
+  const prev = process.env.HARNESS_ROOT; process.env.HARNESS_ROOT = root;
+  try {
+    const h = await import("../../src/agents/harness.js");
+    const tool = n => h.harnessTools().find(t => t.name === n);
+    const g = await tool("harness.grep").run({ pattern: "edge case", dir: "src/tests" });
+    assert.equal(g.dir, "tests"); assert.match(g.note, /src\/tests does not exist; used tests/); assert.equal(g.matches, 1);
+    assert.equal((await tool("harness.read").run({ path: "agents/a.js" })).path, "src/agents/a.js");
+    assert.equal((await tool("harness.list").run({ dir: "unit" })).files[0], "tests/unit/t.mjs");
+    assert.equal((await tool("harness.grep").run({ pattern: "edge case", dir: "src" })).note, undefined);
+    assert.match((await tool("harness.read").run({ path: "src/agents/nope.js" })).error, /src\/agents\/nope\.js does not exist; src\/agents holds: a\.js/);
+    assert.match((await tool("harness.read").run({ path: "../etc/passwd" })).error, /inside the harness/);
+  } finally { if (prev === undefined) delete process.env.HARNESS_ROOT; else process.env.HARNESS_ROOT = prev; }
+});
+test("isFinding: the guard's own advice and a description of src are not discoveries", async () => {
+  const D = await import("../../src/agents/dialogue.js");
+  for (const s of ["This system's edge cases can be found in its own source code, which we can search directly.",
+    "The `src` directory contains the core functionality of the system, which is ideal for finding edge cases."]) assert.equal(D.isFinding(s), false, s);
+});

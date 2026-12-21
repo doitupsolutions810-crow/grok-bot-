@@ -40,6 +40,31 @@ const WRITABLE = ["src", "skills", "config", "tests", "scripts", "public", "docs
 const DENY = /(^|\/)(\.env[^/]*|\.git|node_modules|data|\.github)(\/|$)|(^|\/)(Dockerfile|docker-compose[^/]*\.ya?ml)$|\.(pem|key|db|sqlite)$/i;
 const MAX_FILES = 20, MAX_BYTES = 200_000;
 
+// CI 50594114303: edge-critic called harness.grep on "src/tests" twice; tests live at the top, not under src.
+// A missing path resolves to the one existing path it can only mean (a dropped or added leading area), or
+// fails with what does exist, so the agent's next call can be right.
+export function existingRel(p) {
+  let rel, outside = null;
+  try { rel = safeRel(p); }
+  catch (e) {   // "agents/a.js" names no readable area, but "src/agents/a.js" may exist
+    if (!/readable areas/.test(e.message)) throw e;
+    outside = e; rel = path.posix.normalize(String(p).replace(/\\/g, "/").replace(/^\/+/, "")).replace(/\/+$/, "");
+  }
+  if (!outside && fs.existsSync(path.join(ROOT(), rel))) return { rel };
+  const parts = rel.split("/"), cands = [];
+  for (let i = 1; i < parts.length; i++) cands.push(parts.slice(i).join("/"));
+  for (const top of READABLE) if (top !== parts[0]) cands.push(`${top}/${rel}`);
+  for (const c of cands) {
+    let r; try { r = safeRel(c); } catch { continue; }
+    if (fs.existsSync(path.join(ROOT(), r))) return { rel: r, note: `${rel} does not exist; used ${r}` };
+  }
+  if (outside) throw outside;
+  const parent = parts.slice(0, -1).join("/");
+  let near = "";
+  try { if (parent && fs.statSync(path.join(ROOT(), parent)).isDirectory()) near = `; ${parent} holds: ${fs.readdirSync(path.join(ROOT(), parent)).filter(n => !n.startsWith(".")).slice(0, 40).join(", ")}`; } catch {}
+  throw new Error(`${rel} does not exist${near || `; readable areas: ${READABLE.join(", ")}`}`);
+}
+
 export function safeRel(p, { write = false } = {}) {
   if (typeof p !== "string" || !p.trim() || p.includes("\0")) throw new Error("path required");
   // CI 50361984527: harness.list "src/" printed "src//agents/codex.js"; trailing slashes are dropped
@@ -196,7 +221,7 @@ export function harnessTools() {
       parameters: { type: "object", properties: { dir: { type: "string" } } },
       async run({ dir = "src" } = {}) {
         try {
-          const rel = safeRel(dir);
+          const { rel, note } = existingRel(dir);
           const abs = path.join(ROOT(), rel);
           const out = [];
           const walk = (d, r) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) {
@@ -205,7 +230,7 @@ export function harnessTools() {
             if (e.isDirectory()) walk(path.join(d, e.name), rr); else out.push(rr);
           } };
           if (fs.statSync(abs).isDirectory()) walk(abs, rel); else out.push(rel);
-          return { files: out };
+          return { files: out, ...(note ? { note } : {}) };
         } catch (e) { return { error: e.message }; }
       }
     },
@@ -215,10 +240,10 @@ export function harnessTools() {
       parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
       async run({ path: p } = {}) {
         try {
-          const rel = safeRel(p), abs = path.join(ROOT(), rel);
+          const { rel, note } = existingRel(p), abs = path.join(ROOT(), rel);
           // CI 50355655292: grok-main read "src/", got EISDIR and spent a turn on it. A directory answers with its entries.
-          if (fs.statSync(abs).isDirectory()) return { path: rel, directory: true, entries: fs.readdirSync(abs, { withFileTypes: true }).filter(d => !d.name.startsWith(".")).map(d => d.isDirectory() ? d.name + "/" : d.name).sort().slice(0, 300), hint: "a directory: call harness.read on one of these entries" };
-          const t = fs.readFileSync(abs, "utf8"); return { path: rel, bytes: t.length, content: t.slice(0, 60_000) };
+          if (fs.statSync(abs).isDirectory()) return { path: rel, ...(note ? { note } : {}), directory: true, entries: fs.readdirSync(abs, { withFileTypes: true }).filter(d => !d.name.startsWith(".")).map(d => d.isDirectory() ? d.name + "/" : d.name).sort().slice(0, 300), hint: "a directory: call harness.read on one of these entries" };
+          const t = fs.readFileSync(abs, "utf8"); return { path: rel, ...(note ? { note } : {}), bytes: t.length, content: t.slice(0, 60_000) };
         }
         catch (e) { return { error: e.message }; }
       }
@@ -253,7 +278,7 @@ export function harnessTools() {
       async run({ pattern, dir = "src", ignoreCase = true } = {}) {
         try {
           if (typeof pattern !== "string" || !pattern.trim() || pattern.length > 200) return { error: "pattern required (1-200 chars)" };
-          const rel = safeRel(dir), abs = path.join(ROOT(), rel), docs = []; let bytes = 0;
+          const { rel, note } = existingRel(dir), abs = path.join(ROOT(), rel), docs = []; let bytes = 0;
           const take = (f, r) => { if (docs.length >= 2000 || DENY.test(r) || bytes > 20_000_000) return;
             try { if (fs.statSync(f).size > MAX_BYTES) return; const t = fs.readFileSync(f, "utf8"); bytes += t.length; docs.push([r, t]); } catch {} };
           const walk = (d, r) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) {
@@ -267,7 +292,7 @@ export function harnessTools() {
           const r = await grepInWorker(pattern, !!ignoreCase, docs, Number(process.env.HARNESS_GREP_MS) || 3000);
           if (r.timedOut) return { error: `pattern ${JSON.stringify(pattern)} took longer than ${Number(process.env.HARNESS_GREP_MS) || 3000} ms (catastrophic backtracking?); use a plain word or a simpler regex` };
           const hits = r.hits;
-          return { pattern, dir: rel, files: docs.length, matches: hits.length, hits, ...(hits.length ? {} : { hint: `no line in ${rel} matches; try another word or dir` }) };
+          return { pattern, dir: rel, ...(note ? { note } : {}), files: docs.length, matches: hits.length, hits, ...(hits.length ? {} : { hint: `no line in ${rel} matches; try another word or dir` }) };
         } catch (e) { return { error: e.message }; }
       }
     }

@@ -274,11 +274,19 @@ export function harnessTools() {
     {
       name: "harness.grep",
       description: "Search your own harness source for a word or regular expression (like grep -rn), in src, tests, skills, config, scripts or docs. The source is not on your node, so grep there finds nothing: use this.",
-      parameters: { type: "object", properties: { pattern: { type: "string" }, dir: { type: "string" }, ignoreCase: { type: "boolean" } }, required: ["pattern"] },
-      async run({ pattern, dir = "src", ignoreCase = true } = {}) {
+      parameters: { type: "object", properties: { pattern: { type: "string", description: "word or regex to find" }, dir: { type: "string", description: "src (default), tests, skills, config, scripts, docs, or . for all" }, ignoreCase: { type: "boolean" } }, required: ["pattern"] },
+      async run(args = {}) {
+        // CI 50698525087: grok-main's harness.grep failed with "pattern required" and "readable areas". Small models
+        // name the pattern query/term/q, and pass "." or "" for the whole tree.
+        const a = args && typeof args === "object" ? args : {};
+        const pattern = [a.pattern, a.query, a.term, a.q, a.search, a.regex, a.text, a.keyword].find(v => typeof v === "string" && v.trim());
+        const ignoreCase = a.ignoreCase ?? a.ignore_case ?? true;
+        let dir = a.dir ?? a.path ?? a.directory ?? "src";
+        if (typeof dir !== "string" || /^\s*(\.?\/?|\*|all|root|everything|harness|\.\/\*)\s*$/i.test(dir)) dir = "*";
         try {
           if (typeof pattern !== "string" || !pattern.trim() || pattern.length > 200) return { error: "pattern required (1-200 chars)" };
-          const { rel, note } = existingRel(dir), abs = path.join(ROOT(), rel), docs = []; let bytes = 0;
+          const whole = dir === "*";
+          const { rel, note } = whole ? { rel: "." } : existingRel(dir), abs = path.join(ROOT(), rel), docs = []; let bytes = 0;
           const take = (f, r) => { if (docs.length >= 2000 || DENY.test(r) || bytes > 20_000_000) return;
             try { if (fs.statSync(f).size > MAX_BYTES) return; const t = fs.readFileSync(f, "utf8"); bytes += t.length; docs.push([r, t]); } catch {} };
           const walk = (d, r) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) {
@@ -286,7 +294,9 @@ export function harnessTools() {
             const rr = `${r}/${e.name}`; if (DENY.test(rr)) continue;
             if (e.isDirectory()) walk(path.join(d, e.name), rr); else take(path.join(d, e.name), rr);
           } };
-          if (fs.statSync(abs).isDirectory()) walk(abs, rel); else take(abs, rel);
+          if (whole) { for (const top of READABLE) { const ab = path.join(ROOT(), top); if (!fs.existsSync(ab)) continue;
+            if (fs.statSync(ab).isDirectory()) walk(ab, top); else take(ab, top); } }
+          else if (fs.statSync(abs).isDirectory()) walk(abs, rel); else take(abs, rel);
           // round 65, probed locally: "(a+)+$" on one 41-char line froze the whole server (one JS thread for every
           // agent and the API). Matching runs in a worker with a hard time limit.
           const r = await grepInWorker(pattern, !!ignoreCase, docs, Number(process.env.HARNESS_GREP_MS) || 3000);

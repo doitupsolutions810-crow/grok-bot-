@@ -2879,3 +2879,32 @@ test("isFinding: the guard's own advice and a description of src are not discove
   for (const s of ["This system's edge cases can be found in its own source code, which we can search directly.",
     "The `src` directory contains the core functionality of the system, which is ideal for finding edge cases."]) assert.equal(D.isFinding(s), false, s);
 });
+
+// ================= round 69: CI 50698525087 — harness.grep "pattern required" / "readable areas"; "you've provided" for its own tool output =================
+test("harness.grep: pattern aliases and '.' for the whole harness", async () => {
+  const fs = await import("node:fs"), os = await import("node:os"), path = await import("node:path");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "hgalias-"));
+  for (const d of ["src", "tests", "secrets"]) fs.mkdirSync(path.join(root, d));
+  fs.writeFileSync(path.join(root, "src", "a.js"), "// edge case A\n");
+  fs.writeFileSync(path.join(root, "tests", "b.mjs"), "// edge case B\n");
+  fs.writeFileSync(path.join(root, "secrets", "c.txt"), "edge case C\n");
+  const prev = process.env.HARNESS_ROOT; process.env.HARNESS_ROOT = root;
+  try {
+    const h = await import("../../src/agents/harness.js");
+    const g = h.harnessTools().find(t => t.name === "harness.grep");
+    assert.equal((await g.run({ query: "edge case" })).matches, 1);
+    assert.equal((await g.run({ term: "edge case", path: "tests" })).hits[0], "tests/b.mjs:1: // edge case B");
+    for (const dir of [".", "", "/", "*", "all", "./"]) {
+      const r = await g.run({ pattern: "edge case", dir });
+      assert.deepEqual(r.hits.sort(), ["src/a.js:1: // edge case A", "tests/b.mjs:1: // edge case B"], `dir ${JSON.stringify(dir)}`);
+    }
+    assert.match((await g.run({ dir: "src" })).error, /pattern required/);
+    assert.match((await g.run({ pattern: "x", dir: "../" })).error, /inside the harness/);
+  } finally { if (prev === undefined) delete process.env.HARNESS_ROOT; else process.env.HARNESS_ROOT = prev; }
+});
+test("ownOutput: an agent does not thank a person for its own tool output", async () => {
+  const D = await import("../../src/agents/dialogue.js");
+  assert.equal(D.ownOutput("It seems you've provided a comprehensive set of functions for managing text."), "My tool output shows a comprehensive set of functions for managing text.");
+  assert.equal(D.ownOutput("Good. It looks like you have provided a detailed set of tools."), "Good. My tool output shows a detailed set of tools.");
+  assert.equal(D.ownOutput("The harness.grep found 3 hits."), "The harness.grep found 3 hits.");
+});

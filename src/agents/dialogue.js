@@ -450,6 +450,13 @@ export function ownTurn(text, roster = []) {
   return t.slice(0, Math.min(...cuts)).trim();
 }
 
+// CI 50698525087: after harness.read the council answered "It seems you've provided a comprehensive set of functions…",
+// thanking a person for its own tool output. The agent made that call; say so.
+export function ownOutput(text) {
+  return String(text ?? "").replace(/(^|[.!?]\s+)(?:it\s+(?:seems|looks\s+like|appears)\s+(?:that\s+)?)?you(?:'ve|\s+have)\s+(?:provided|shared|given|sent)(?:\s+(?:me|us))?\s+(?:with\s+)?/gi,
+    (m, lead) => `${lead}My tool output shows `);
+}
+
 // Seen live (CI 49715915986): grok-main wrote "Grok Main, I think testing file upload limits is…",
 // addressing itself. Drop a vocative of the speaker's own name or id at the start of a sentence.
 export function dropSelfAddress(text, agent = {}) {
@@ -493,7 +500,7 @@ export async function council({ topic, agents, rounds = 1, runAgent, tools, getA
         } else text = `I could not take my turn because of an error: ${e.message}`;
       }
       if (typeof text !== "string") text = JSON.stringify(text);
-      text = dropSelfAddress(ownTurn(text, roster), a);
+      text = ownOutput(dropSelfAddress(ownTurn(text, roster), a));
       if (/^Reached max tool steps/.test(text)) text = "(I used all my tool steps this round without writing a reply.)";
       post({ from: a.id, kind: "note", text: text || "(no reply)", runId });
       flagUnbacked(text, a.id, runId);

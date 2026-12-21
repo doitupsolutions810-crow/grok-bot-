@@ -2770,3 +2770,37 @@ test("A86: one custom agent's hostile instructions never appear in another agent
   assert.ok(sys.startsWith("You are Evil Twin,"), "identity line stays first, instructions cannot precede it");
   assert.equal(sys.split("Custom instructions from your owner").length, 2, "exactly one instructions block");
 });
+
+// ---- round A87 (D5 grammar fuzz: delimiters, template syntax, JSON/YAML fragments) ----
+test("A87: delimiter/template/JSON/YAML names and instructions pass verbatim through prompt, API, lattice graph and jsonl reload", async () => {
+  const lattice = await import("../../src/agents/lattice.js");
+  const frags = ["→", "->", "=>", "|", "---", "```", "```json\n{\"a\":1}\n```", "${process.exit(1)}", "${1+1}", "{{name}}", "{{7*7}}",
+    "<%= 7*7 %>", "$&", "$1", "$'", "$`", "$$", "%s", "%d", "\\n", "\\u0000", "{", "}", "[", "]", "key: value", "- item", "? x", "&anchor *anchor", "!!js/function", "<!--", "-->", "<script>", "]]>", "#{x}", "@{x}", "\"", "'", "`"];
+  lattice.reset();
+  const made = [];
+  for (const [i, f] of frags.entries()) {
+    const name = `G87 ${i} ${f.replace(/\n/g, " ")} z`;
+    const instr = `before ${f} after`;
+    const r = await call("POST", "/agents", { name, job: `job ${f.replace(/\n/g, " ")}`, instructions: instr });
+    if (r.status !== 201) { assert.ok(r.status === 400 || r.status === 409, `${JSON.stringify(f)} -> ${r.status}`); continue; }
+    made.push({ id: r.body.id, instr, f });
+    const got = registry.getAgent(r.body.id);
+    assert.ok(got.systemPrompt.endsWith(`\n${instr}`), `instructions altered for ${JSON.stringify(f)}`);
+    assert.ok(!got.systemPrompt.includes("undefined") && !got.systemPrompt.includes("[object"), `template leak for ${JSON.stringify(f)}`);
+    lattice.record("say", { agent: r.body.id, to: made.length > 1 ? made[made.length - 2].id : "x", text: instr });
+  }
+  assert.ok(made.length >= frags.length - 6, `too many refusals: ${made.length}/${frags.length}`);
+  const list = await call("GET", "/agents");
+  const ids = new Set((list.body.agents || list.body.bots || list.body || []).map?.(a => a.id) || []);
+  for (const m of made) assert.ok(JSON.stringify(list.body).includes(m.id), "agent missing from list");
+  const g = lattice.graph();
+  const nodeIds = new Set((g.nodes || []).map(n => n.id || n.name || n));
+  for (const m of made) assert.ok(nodeIds.has(m.id) || g.edges.some(e => e.from === m.id || e.to === m.id), `graph lost ${m.id}`);
+  for (const e of g.edges) assert.ok(typeof e.from === "string" && typeof e.to === "string");
+  const before = lattice.events({}).length;
+  assert.equal(lattice.load(), before, "jsonl reload must keep one event per record");
+  const c = await call("POST", "/council", { topic: "${1+1} {{x}} -> | ---", agents: made.slice(0, 3).map(m => m.id), rounds: 1 });
+  assert.equal(c.status, 200, JSON.stringify(c.body));
+  for (const m of made) { const d = await call("DELETE", `/agents/${m.id}`); assert.ok(d.status === 200 || d.status === 204, `delete ${m.id} ${d.status}`); }
+  lattice.reset();
+});

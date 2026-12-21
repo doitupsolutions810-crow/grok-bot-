@@ -2870,3 +2870,53 @@ test("board: should-be-related-to lines, web.search-for-MCP plans and key-next-s
   const msg = unknownTool("harness.proposals", ["terminal", "harness.list", "harness.read", "harness.propose", "web.search"].map(name => ({ name })));
   assert.match(msg, /Real tools you can call: harness\.list, harness\.propose, harness\.read/);
 });
+
+// ================= round 67: CI 50590446129 =================
+test("self.api: reads any route with the token, refuses acting methods, probes the rest for 405", async () => {
+  await full();
+  const { selfApiTool, selfApiPathError } = await import("../../src/tools/self-api.js");
+  const express2 = (await import("express")).default;
+  const { makeRouter } = await import("../../src/router.js");
+  const { apiAuth } = await import("../../src/middleware/api-auth.js");
+  const ran = [];
+  const app = express2(); app.use(express2.json());
+  app.use("/api", apiAuth({ token: "t".repeat(20) }));
+  app.use("/api", makeRouter({ tools: [{ name: "terminal", run: async a => (ran.push(a.command), { ok: true }) }], docker: { listContainers: async () => [] } }));
+  const s = app.listen(0); s.unref();
+  const base = `http://127.0.0.1:${s.address().port}/api`;
+  const tool = selfApiTool({ base, token: "t".repeat(20) });
+  const noTok = selfApiTool({ base });
+  assert.equal((await noTok.run({ path: "/tools" })).status, 401);
+  const list = await tool.run({ path: "/api/tools" });
+  assert.equal(list.status, 200);
+  assert.ok(!JSON.stringify(list).includes("t".repeat(20)), "token never comes back");
+  const del = await tool.run({ method: "DELETE", path: "/chat" });
+  assert.equal(del.status, 405); assert.equal(del.probe, true); assert.match(del.allow, /POST/);
+  const opt = await tool.run({ method: "OPTIONS", path: "/chat" });
+  assert.equal(opt.status, 204); assert.match(opt.allow, /OPTIONS, POST/);
+  assert.match((await tool.run({ method: "POST", path: "/chat", body: { message: "hi" } })).error, /serves POST, which can change state/);
+  assert.match((await tool.run({ method: "POST", path: "/tools/terminal/invoke", body: { command: "rm -rf /" } })).error, /will not send/);
+  assert.deepEqual(ran, [], "no acting call reached a handler");
+  assert.match((await tool.run({ method: "PUT", path: "/no/such" })).error, /could not read which methods/);
+  assert.match((await tool.run({ method: "TRACE", path: "/tools" })).error, /method must be one of/);
+  for (const bad of ["tools", "//evil.host/x", "/a/../../etc", "/a b", "/http:x", "/x#y"]) assert.ok(selfApiPathError(bad), bad);
+  assert.equal(selfApiPathError("/agents/grok-main"), null);
+  s.close();
+});
+
+test("board: a route denial needs the agent's own call to that route; 'indeed crucial' and 'the key to' are not findings", async () => {
+  const D = await import("../../src/agents/dialogue.js");
+  const claim = "The /agents endpoint does not currently allow users to create and name their own agents.";
+  assert.equal(D.untriedRouteClaim(claim, "grok-scout", []), true);
+  assert.equal(D.untriedRouteClaim(claim, "grok-scout", [{ agent: "grok-scout", kind: "tool_result", text: "self.api", data: { path: "/api/agents", status: 405 } }]), false);
+  assert.equal(D.untriedRouteClaim(claim, "grok-scout", [{ agent: "edge-critic", kind: "tool_result", text: "self.api /agents" }]), true, "a teammate's call does not back it");
+  assert.equal(D.untriedRouteClaim("The /chat route returned 405 for DELETE.", "grok-scout", []), false);
+  assert.equal(D.isFinding("The /agents endpoint is indeed crucial for testing user agent creation and customization."), false);
+  assert.equal(D.isFinding("The /agents endpoint is the key to testing user agent creation and customization."), false);
+  assert.match(D.GROUNDING, /self\.api/);
+});
+
+test("runtime: every agent gets self.api", async () => {
+  const { _always } = await import("../../src/agents/runtime.js");
+  assert.ok(_always.has("self.api"));
+});

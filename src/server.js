@@ -26,6 +26,7 @@ import { nodeTools } from "./agents/nodes.js";
 import { harnessTools } from "./agents/harness.js";
 import { mindTools } from "./agents/mind.js";
 import { mcpRemoteTool } from "./tools/mcp-remote.js";
+import { selfApiTool } from "./tools/self-api.js";
 import * as research from "./agents/research-env.js";
 import { mcpHandler } from "./mcp-server.js";
 const listAgents = () => [...Object.values(loadAgents().agents), ...listBots()];
@@ -45,6 +46,8 @@ async function main() {
   // 2. Pre-install: pull images, pull LLM/embedding models, start sidecars
   await preinstall(docker);
 
+  const apiToken = resolveToken();          // read before the tools, so self.api can add it server-side
+
   // 3. Live tools — every one of these is a real, running capability
   const baseTools = [
     terminalTool, browserTool, webFetchTool, ...researchTools, ragTool,
@@ -56,6 +59,7 @@ async function main() {
     ...harnessTools(),
     ...mindTools(),
     ...research.envTools(),                // env.record / env.state: long-horizon research environments
+    selfApiTool({ base: `http://127.0.0.1:${PORT}/api`, token: () => apiToken }),   // self.api: test our own /api
     mcpRemoteTool(),                       // mcp.remote: reach any public MCP server at runtime                        // mind.think / journal / goals: visible reasoning + self-evolution                     // harness.list / read / propose / proposals (self-development)  // node.exec / node.service / node.info / node.mcp (own machine per agent)
     spawnTool(() => tools, () => docker),                // depth-limited subagent spawn
     avroneTool,                            // the concluding system bridge: delegate to AVRONE's squad
@@ -90,7 +94,6 @@ async function main() {
   // 8. Serve
   const app = express();
   app.use(express.json({ limit: "2mb" }));
-  const apiToken = resolveToken();
   if (!apiToken) console.warn("[auth] API_AUTH=off: the control API is open to anyone who can reach this port");
   app.use("/api", apiAuth({ token: apiToken, extra: hasSession }));
   app.use("/api", makeRouter({ tools, docker }));

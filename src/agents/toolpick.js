@@ -20,6 +20,7 @@ const HINTS = {
   "harness.read": "harness own source code read yourself improve",
   "harness.propose": "harness propose upgrade improve fix yourself new tool skill patch code",
   "harness.proposals": "harness proposals status upgrade",
+  "self.api": "api endpoint http route test chat agents tools method status 405 own server",
   "team.say": "team teammate tell share message colleague council",
   "team.inbox": "team inbox messages teammate replies queue",
   "team.knowledge": "team knowledge eureka discoveries findings learned",

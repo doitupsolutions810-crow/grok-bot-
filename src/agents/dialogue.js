@@ -266,6 +266,21 @@ export function untriedToolClaim(text, agent, recentEvents = null) {
   return !tools.some(tool => tried.some(x => x.includes(tool)));
 }
 
+// CI 50590446129: grok-scout filed "The /agents endpoint does not currently allow users to create and name their
+// own agents." with no call to /agents behind it (POST /agents exists). A claim that a route does not allow or
+// support something needs a tool call of the agent's own that named that route.
+const ROUTE_DENIAL = /\b(does not|doesn'?t|do not|cannot|can'?t|is not able to|isn'?t able to)\s+(currently\s+)?(allow|support|accept|let|handle|permit|enable)\b/i;
+export function untriedRouteClaim(text, agent, recentEvents = null) {
+  const t = String(text ?? "");
+  if (!ROUTE_DENIAL.test(t)) return false;
+  const routes = [...t.matchAll(/(?:^|[\s`'"(])(\/[a-z][\w\/:.-]*)/gi)].map(m => m[1].toLowerCase().replace(/^\/api(?=\/)/, "").replace(/[.:]+$/, ""));
+  if (!routes.length) return false;
+  let evs = recentEvents;
+  if (!evs) { try { evs = lattice.events({ agent: name(agent), kind: "tool_call,tool_result", limit: 300 }); } catch { evs = []; } }
+  const tried = evs.filter(e => e.agent === name(agent)).map(e => `${e.text} ${JSON.stringify(e.data || {})}`.toLowerCase());
+  return !routes.some(r => tried.some(x => x.includes(r)));
+}
+
 // CI 50135765536: grok-main filed "The system successfully created an agent." when its only tool call was
 // an invented mcp.filesystem.append_file. A claim that something was done needs a tool call of the agent's
 // own that worked; without one it is a story, not a finding.
@@ -357,6 +372,7 @@ export function addKnowledge(agent, text, runId = "") {
   if (echoesMission(t, m)) return null;
   if (untriedToolClaim(t, agent)) return null;
   if (unbackedSuccess(t, agent)) return null;
+  if (untriedRouteClaim(t, agent)) return null;
   // the same insight twice is one insight, and so is the same insight reworded
   if (db.prepare("SELECT 1 FROM knowledge WHERE lower(text)=lower(?)").get(t)) return null;
   const recent = db.prepare("SELECT text FROM knowledge ORDER BY id DESC LIMIT 60").all();
@@ -469,7 +485,7 @@ export const GROUNDING =
   "Ground every proposal in what this system really has. Its HTTP API (under /api, token-gated) serves " +
   "/chat, /chat/stream, /agents, /bots, /council, /dialogue, /knowledge, /skills, /tools, /tools/:name/invoke, " +
   "/tasks, /runs, /approvals, /harness/proposals, /research/envs, /rag/ingest, /rag/search, /nodes and /lattice/*; " +
-  "/mcp is the MCP endpoint. It has no user logins, accounts, passwords or databases, and it runs no mysql, " +
+  "/mcp is the MCP endpoint. Call self.api to test those routes yourself (it adds the token; web.fetch cannot). It has no user logins, accounts, passwords or databases, and it runs no mysql, " +
   "redis or nginx. Your node runs only the services you started with node.service; call node.service list " +
   "before naming one. Name only tools you were given, and prefer a test you can run this turn. " +
   "\"Edge case\" means an unusual input or failure in Grok Bot itself, never the Microsoft Edge browser or " +
@@ -493,6 +509,8 @@ NOT_A_FINDING.push(/\b(reach out to|contact|ask|email|notify) (the |our |a )?(te
 NOT_A_FINDING.push(/\b(offers|provides|has) (a )?(wealth|range|variety|lot) of\b/i);
 // CI 50585799095 board: "The edge case should be related to the HTTP API itself, as it is the core of the
 // system.", "The first concrete next step is to use web.search to find a real MCP server…", "…is a key next step."
+NOT_A_FINDING.push(/\b(is|are)\s+(indeed|truly|really|certainly|definitely)\s+(crucial|essential|important|key|vital|critical|the key)\b/i);
+NOT_A_FINDING.push(/\b(is|are) the key to\b/i);
 NOT_A_FINDING.push(/\b(should|must|needs? to|ought to) (be )?(related to|focus(ed)? on|centered on|about)\b/i);
 NOT_A_FINDING.push(/\b(use |run |do )?(a )?web\.?search\b.{0,80}?\b(find|locate|discover|get)\b.{0,40}?\bMCP\b/i);
 NOT_A_FINDING.push(/\b(is|are|would be|will be) (a |the )?(key|first|concrete|logical|natural|important|critical|essential) (next )?step\b/i);

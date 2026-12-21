@@ -412,7 +412,7 @@ test("A7: zero-width and bidi-override characters are stripped from names, so lo
 });
 
 // ---- round A8 ----
-import { spawnSync } from "node:child_process";
+import { spawnSync, spawn } from "node:child_process";
 function limitRun(envVal) {
   const dir = mkdtempSync(join(tmpdir(), "grokbot-lim-"));
   const f = join(dir, "agents.json");
@@ -2700,4 +2700,45 @@ test("A83: slug/idFor/validate/createAgent on 50k-char pathological inputs each 
     const r = await call("POST", "/agents", { name: inputs[k], job: inputs[k], trigger: inputs[k], instructions: inputs[k] });
     assert.ok(r.status < 600); assert.ok(Date.now() - t < 1500, `API ${k} ${Date.now() - t}ms`);
   }
+});
+
+// ---- round A85 (D3 multi-process) ----
+test("A85: two processes sharing one roster file lose no creates or patches (cross-process lock)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "grokbot-mp-"));
+  const f = join(dir, "agents.json");
+  const cfg = JSON.parse(readFileSync(new URL("../../config/agents.json", import.meta.url), "utf8"));
+  cfg.bots = []; writeFileSync(f, JSON.stringify(cfg));
+  const crud = JSON.stringify(new URL("../../src/middleware/agents-crud.js", import.meta.url).href);
+  const reg = JSON.stringify(new URL("../../src/agents/registry.js", import.meta.url).href);
+  const worker = tag => `const m=await import(${crud});const r=await import(${reg});` +
+    `const ids=[];for(let i=0;i<25;i++){const o=m.createAgent({name:"${tag} "+i,job:"j"});if(o.status!==201)throw new Error(JSON.stringify(o));ids.push(o.body.id);}` +
+    `console.log(JSON.stringify(ids));`;
+  const env = { ...process.env, DATA_DIR: dir, AGENTS_FILE: f, MAX_AGENTS: "500" };
+  const kids = ["Pa", "Pb", "Pc"].map(t => new Promise(res => {
+    const c = spawn(process.execPath, ["--input-type=module", "-e", worker(t)], { env });
+    let out = "", err = ""; c.stdout.on("data", d => out += d); c.stderr.on("data", d => err += d);
+    c.on("close", code => res({ code, out, err }));
+  }));
+  return Promise.all(kids).then(rs => {
+    for (const r of rs) assert.equal(r.code, 0, r.err);
+    const bots = JSON.parse(readFileSync(f, "utf8")).bots;
+    assert.equal(bots.length, 75, "every create from every process survives");
+    assert.equal(new Set(bots.map(b => b.id)).size, 75);
+  });
+});
+
+test("A85b: a roster saved by another process shows up in this process's cached agent list; stale lock is broken", async () => {
+  const before = registry.loadAgents().bots.length;
+  const f = process.env.AGENTS_FILE, saved = readFileSync(f, "utf8");
+  try {
+    const cfg = JSON.parse(saved);
+    cfg.bots.push({ id: "other-proc", name: "Other Proc", job: "j", instructions: "", tools: [], mode: "chat" });
+    writeFileSync(f, JSON.stringify(cfg, null, 2));   // not via registry: simulates another process (no reload())
+    assert.equal(registry.loadAgents().bots.length, before + 1);
+    // a lock dir left by a crashed process must not wedge creates
+    const { mkdirSync, utimesSync } = await import("node:fs");
+    mkdirSync(f + ".lock"); const old = new Date(Date.now() - 60000); utimesSync(f + ".lock", old, old);
+    const r = await call("POST", "/agents", { name: "After Stale Lock", job: "j" });
+    assert.equal(r.status, 201);
+  } finally { writeFileSync(f, saved); registry.reload(); }
 });

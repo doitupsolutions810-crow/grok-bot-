@@ -99,7 +99,8 @@ export { MODES, ALL_TOOLS };
 
 // One create path for every route (POST /agents and the legacy POST /bots), so neither
 // can skip validation, overwrite an existing teammate, or take a core agent's id.
-export function createAgent(input) {
+export function createAgent(input) { return registry.withRosterLock(() => createAgentLocked(input)); }
+function createAgentLocked(input) {
   if (!isObj(input)) return { status: 400, body: { errors: ["JSON object body required"] } };
   const body = normalize(input);
   const errs = validate(body);
@@ -146,7 +147,7 @@ export function agentsCrud(r) {
     res.status(out.status).json(out.body);
   });
 
-  r.patch("/agents/:id", (req, res) => {
+  r.patch("/agents/:id", (req, res) => registry.withRosterLock(() => {
     if (!isObj(req.body)) return res.status(400).json({ errors: ["JSON object body required"] });
     const db = registry.readConfig();
     if ((db.agents || []).some(a => a.id === req.params.id)) return res.status(403).json({ errors: ["core agents are read-only"] });
@@ -167,9 +168,9 @@ export function agentsCrud(r) {
     bot.updatedAt = new Date().toISOString();
     registry.writeConfig(db);   // id stays stable across renames, so chats and tasks keep working
     res.json({ ok: true, id: bot.id, agent: bot });
-  });
+  }));
 
-  r.delete("/agents/:id", (req, res) => {
+  r.delete("/agents/:id", (req, res) => registry.withRosterLock(() => {
     const db = registry.readConfig();
     if ((db.agents || []).some(a => a.id === req.params.id)) return res.status(403).json({ errors: ["core agents can't be deleted"] });
     const before = (db.bots || []).length;
@@ -177,5 +178,5 @@ export function agentsCrud(r) {
     if (db.bots.length === before) return res.status(404).json({ errors: ["no such agent"] });
     registry.writeConfig(db);
     res.json({ ok: true });
-  });
+  }));
 }

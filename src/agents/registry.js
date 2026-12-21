@@ -2,7 +2,7 @@
 // Teammates created in the console are written here and hot-reloaded, so every
 // subsystem (router, team dispatch, spawn) sees the same live roster.
 
-import { readFileSync, writeFileSync, renameSync, existsSync, copyFileSync, unlinkSync, constants as fsConstants } from "node:fs";
+import { readFileSync, writeFileSync, renameSync, existsSync, copyFileSync, unlinkSync, mkdirSync, rmdirSync, statSync, constants as fsConstants } from "node:fs";
 
 const FILE = () => process.env.AGENTS_FILE || "/app/config/agents.json";
 
@@ -63,8 +63,36 @@ export function writeConfig(cfg) {
 }
 export function reload() { cache = null; }
 
+// Cross-process roster lock: two server processes sharing one agents.json would otherwise
+// each read, modify and rename over the other's save (lost creates/patches). Every
+// read-modify-write goes through withRosterLock: a mkdir lock directory (atomic everywhere),
+// re-entrant in-process, with a stale lock (crashed holder) broken after 10s.
+let lockDepth = 0;
+const sleepMs = ms => { try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); } catch {} };
+export function withRosterLock(fn) {
+  if (lockDepth > 0) return fn();
+  const dir = `${FILE()}.lock`;
+  const deadline = Date.now() + 15000;
+  for (;;) {
+    try { mkdirSync(dir); break; }
+    catch (e) {
+      if (e.code !== "EEXIST") break;   // can't lock here (read-only dir etc.): proceed, the write reports its own error
+      try { if (Date.now() - statSync(dir).mtimeMs > 10000) { rmdirSync(dir); continue; } } catch {}
+      if (Date.now() > deadline) break; // never hang the API on a wedged lock
+      sleepMs(2);
+    }
+  }
+  lockDepth++;
+  try { return fn(); }
+  finally { lockDepth--; try { rmdirSync(dir); } catch {} }
+}
+
+// another process may have saved the shared roster: a changed mtime/size drops our cache
+const sig = () => { try { const st = statSync(FILE()); return `${st.mtimeMs}:${st.size}`; } catch { return "none"; } };
+let cacheSig = null;
 export function loadAgents() {
-  if (cache) return cache;
+  if (cache && cacheSig === sig()) return cache;
+  cacheSig = sig();
   const cfg = readConfig();
   cache = {
     defaultModel: cfg.defaultModel || "",
@@ -77,7 +105,8 @@ export function loadAgents() {
 
 export function listBots() { return loadAgents().bots; }
 
-export function upsertBot(bot) {
+export function upsertBot(bot) { return withRosterLock(() => upsertBotLocked(bot)); }
+function upsertBotLocked(bot) {
   const cfg = readConfig();
   cfg.bots = cfg.bots || [];
   const i = cfg.bots.findIndex(b => b.id === bot.id);
@@ -87,7 +116,8 @@ export function upsertBot(bot) {
   return bot;
 }
 
-export function deleteBot(id) {
+export function deleteBot(id) { return withRosterLock(() => deleteBotLocked(id)); }
+function deleteBotLocked(id) {
   const cfg = readConfig();
   const before = (cfg.bots || []).length;
   cfg.bots = (cfg.bots || []).filter(b => b.id !== id);

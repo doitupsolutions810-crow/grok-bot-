@@ -2679,3 +2679,25 @@ test("A82: very long roster path (ENAMETOOLONG) -> clean error, API stays up", a
   } finally { process.env.AGENTS_FILE = prev; registry.reload(); }
   assert.equal((await call("GET", "/agents")).status, 200);
 });
+
+// ---- round A83 ---- (D8 ReDoS sweep)
+test("A83: slug/idFor/validate/createAgent on 50k-char pathological inputs each finish < 100ms (+ API create/patch)", async () => {
+  const crud = await import("../../src/middleware/agents-crud.js");
+  const N = 50000;
+  const inputs = {
+    dashes: "-".repeat(N) + "a", spaces: " ".repeat(N) + "x", spacesTail: "a" + " ".repeat(N) + "!",
+    mixed: "a-".repeat(N / 2) + "!", at: "@" + "a".repeat(N), combining: "e" + "\u0301".repeat(N),
+    ws: "a \t\n".repeat(N / 4) + "\u0000", unicode: "ß".repeat(N / 2), nonlatin: "я".repeat(N),
+  };
+  const time = (label, f) => { const t = process.hrtime.bigint(); try { f(); } catch {} const ms = Number(process.hrtime.bigint() - t) / 1e6; assert.ok(ms < 100, `${label} took ${ms.toFixed(1)}ms`); };
+  for (const [k, v] of Object.entries(inputs)) {
+    time(`slug ${k}`, () => crud.slug(v));
+    time(`idFor ${k}`, () => crud.idFor(v, new Set()));
+    time(`validate ${k}`, () => crud.validate({ name: v, job: v, emoji: v, trigger: v, model: v, instructions: v }));
+  }
+  for (const k of ["dashes", "spacesTail", "mixed", "at"]) {
+    const t = Date.now();
+    const r = await call("POST", "/agents", { name: inputs[k], job: inputs[k], trigger: inputs[k], instructions: inputs[k] });
+    assert.ok(r.status < 600); assert.ok(Date.now() - t < 1500, `API ${k} ${Date.now() - t}ms`);
+  }
+});

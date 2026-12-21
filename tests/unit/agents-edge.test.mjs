@@ -2860,3 +2860,31 @@ test("A88: slowloris sockets, one-byte chunks and mid-create aborts leave the se
   slow.forEach(s => s.destroy());
   for (const id of [ok.body.id, ...mk.map(m => m.body.id), chunked.includes("201") ? registry.getAgent("Bytewise 88 Ж")?.id : null].filter(Boolean)) await call("DELETE", `/agents/${id}`);
 });
+
+// ---- round A89 (D8 ReDoS sweep, D7 per-agent exhaustion) ----
+test("A89: every regex touching names, ids or text stays under 100ms on 50k-char pathological input", async () => {
+  const d = await import("../../src/agents/dialogue.js");
+  const crud = await import("../../src/middleware/agents-crud.js");
+  const N = 50000;
+  const inputs = {
+    spaces: " ".repeat(N) + "x", dashes: "-".repeat(N) + "!", dots: ".".repeat(N), bang: "a. ".repeat(N / 3) + "!",
+    eureka: "EUREKA: ".repeat(N / 8), colon: "agent-x".repeat(N / 7) + ":", nl: "\n".repeat(N), mixed: "a-b c".repeat(N / 5) + ",",
+    ticks: "```json {".repeat(N / 9), words: "word ".repeat(N / 5), nfkd: "ﬃ".repeat(N / 2), sp2: ("x" + " ".repeat(50)).repeat(N / 51) + "\u0000",
+    alt: "-- ".repeat(N / 3) + "Zz"
+  };
+  const roster = Array.from({ length: 6 }, (_, i) => ({ id: `agent-${i}-` + "a-".repeat(20), name: ("A b-".repeat(20) + i).slice(0, 80) }));
+  const fns = {
+    slug: s => crud.slug(s), destutter: s => d.destutter(s), ownTurn: s => d.ownTurn(s, roster), dropSelf: s => d.dropSelfAddress(s, roster[0]),
+    dropLabel: s => d.dropSpeakerLabel(s, "agent-x"), claim: s => d.claim(s), findingOnly: s => d.findingOnly(s), highlight: s => d.highlightText(s),
+    inventedTools: s => d.inventedTools(s), isFinding: s => d.isFinding(s), untried: s => d.untriedToolClaim(s, roster[0], []),
+    unbacked: s => d.unbackedSuccess(s, roster[0], []), echoes: s => d.echoesMission(s, s), similar: s => d.similar(s, s + "x")
+  };
+  const slow = [];
+  for (const [fn, f] of Object.entries(fns)) for (const [k, v] of Object.entries(inputs)) {
+    const t0 = performance.now();
+    try { f(v); } catch {}
+    const ms = performance.now() - t0;
+    if (ms > 100) slow.push(`${fn}/${k}: ${ms.toFixed(0)}ms`);
+  }
+  assert.deepEqual(slow, []);
+});

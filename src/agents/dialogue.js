@@ -323,7 +323,7 @@ export function similar(a, b) {
 // trailing "(grok-engineer)" credit the model invented. Seen live: whole paragraphs with
 // "Let's start by…" and a second EUREKA line landed on the board as one finding.
 export function findingOnly(text) {
-  const t = destutter(text).replace(/^\s*EUREKA:\s*/i, "").split(/\s*\bEUREKA:\s*/i)[0];
+  const t = destutter(text).replace(/^\s*EUREKA:\s*/i, "").split(/\bEUREKA:\s*/i)[0];
   const sentences = t.trim().split(/(?<=[.!?])\s+/);      // "2.5.1" and "e.g." stay inside a sentence
   const kept = [];
   for (const raw of sentences) {
@@ -427,7 +427,7 @@ export function ownTurn(text, roster = []) {
   const t = String(text ?? "");
   const names = ["human", "user", "assistant", "system", ...roster.flatMap(a => [a?.id, a?.name])]
     .filter(Boolean).map(n => String(n).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  const re = new RegExp(`^\\s*(?:\\*\\*)?(?:${names.join("|")})(?:\\*\\*)?\\s*:`, "im");
+  const re = new RegExp(`^[^\\S\\n]*(?:\\*\\*)?(?:${names.join("|")})(?:\\*\\*)?\\s*:`, "im");
   // CI 50053450904: grok-engineer wrote "…using the terminal on the node. edge-critic: I have executed the
   // commands…", a teammate's turn forged after a sentence end on the same line
   const mid = new RegExp(`(?<=[.!?])\\s+(?:\\*\\*)?(?:${names.join("|")})(?:\\*\\*)?\\s*:\\s`, "i");

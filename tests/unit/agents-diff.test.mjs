@@ -124,10 +124,13 @@ test("a torn roster read many times saves one corrupt copy, not one per read", a
   const dir = mkdtempSync(join(tmpdir(), "grokbot-torn-"));
   const f = join(dir, "t.json");
   process.env.AGENTS_FILE = f;
+  const realNow = Date.now; Date.now = () => 1_700_000_000_000; // frozen clock: same-millisecond backups must not collide
+  try {
   writeFileSync(f, '{"bots":[{"id":"a"');
   for (let i = 0; i < 25; i++) registry.readConfig();
   assert.equal(readdirSync(dir).filter(n => n.includes(".corrupt-")).length, 1);
   writeFileSync(f, '{"bots":[{"id":"b"');
   registry.readConfig(); registry.readConfig();
   assert.equal(readdirSync(dir).filter(n => n.includes(".corrupt-")).length, 2);
+  } finally { Date.now = realNow; }
 });

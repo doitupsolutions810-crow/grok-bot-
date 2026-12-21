@@ -2,7 +2,7 @@
 // Teammates created in the console are written here and hot-reloaded, so every
 // subsystem (router, team dispatch, spawn) sees the same live roster.
 
-import { readFileSync, writeFileSync, renameSync, existsSync, copyFileSync, unlinkSync } from "node:fs";
+import { readFileSync, writeFileSync, renameSync, existsSync, copyFileSync, unlinkSync, constants as fsConstants } from "node:fs";
 
 const FILE = () => process.env.AGENTS_FILE || "/app/config/agents.json";
 
@@ -23,8 +23,10 @@ export function readConfig() {
     // one copy per distinct broken content: a torn file is re-read on every request and must not fill the disk
     if (raw !== lastCorruptRaw) {
       lastCorruptRaw = raw;
-      const bak = `${FILE()}.corrupt-${Date.now()}`;
-      try { copyFileSync(FILE(), bak); } catch {}
+      // distinct broken files within the same millisecond must not overwrite each other's backup
+      let bak = `${FILE()}.corrupt-${Date.now()}`;
+      for (let n = 1; n < 1000 && existsSync(bak); n++) bak = `${FILE()}.corrupt-${Date.now()}-${n}`;
+      try { copyFileSync(FILE(), bak, fsConstants.COPYFILE_EXCL); } catch {}
       console.warn(`[registry] ${FILE()} is not valid JSON (${e.message}); saved a copy to ${bak}`);
     }
     return structuredClone(lastGood || { agents: [], bots: [], mcpServers: {} });

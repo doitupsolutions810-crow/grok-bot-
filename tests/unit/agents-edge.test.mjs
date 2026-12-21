@@ -2804,3 +2804,59 @@ test("A87: delimiter/template/JSON/YAML names and instructions pass verbatim thr
   for (const m of made) { const d = await call("DELETE", `/agents/${m.id}`); assert.ok(d.status === 200 || d.status === 204, `delete ${m.id} ${d.status}`); }
   lattice.reset();
 });
+
+// ---- round A88 (D6 slow and abusive clients) ----
+test("A88: slowloris sockets, one-byte chunks and mid-create aborts leave the server responsive and the roster consistent", async () => {
+  const net = await import("node:net");
+  const port = srv.address().port;
+  const before = roster();
+  const count = a => (Array.isArray(a) ? a : a.agents || []).length;
+  // 1. 60 slowloris sockets: partial headers, never finished
+  const slow = [];
+  for (let i = 0; i < 60; i++) {
+    const s = net.connect(port, "127.0.0.1"); s.on("error", () => {});
+    s.write(`POST /api/agents HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nX-Slow-${i}: `);
+    slow.push(s);
+  }
+  // 2. aborts mid-body: headers promise 500 bytes, send 20, destroy
+  for (let i = 0; i < 20; i++) {
+    const s = net.connect(port, "127.0.0.1"); s.on("error", () => {});
+    s.write(`POST /api/agents HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: 500\r\n\r\n{"name":"Abort88 ${i}","inst`);
+    setTimeout(() => s.destroy(), 10);
+  }
+  // 3. one-byte chunked create, byte by byte
+  const body = JSON.stringify({ name: "Bytewise 88 Ж", instructions: "slow but valid" });
+  const chunked = await new Promise((resolve, reject) => {
+    const s = net.connect(port, "127.0.0.1"); let out = "";
+    s.on("data", d => (out += d)); s.on("error", reject);
+    s.on("close", () => resolve(out));
+    s.write(`POST /api/agents HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n`);
+    const bytes = Buffer.from(body); let i = 0;
+    const tick = () => {
+      if (i >= bytes.length) { s.write("0\r\n\r\n"); return; }
+      s.write(`1\r\n${String.fromCharCode(bytes[i++])}\r\n`.replace(/[\x80-\xff]/, c => c)); setImmediate(tick);
+    };
+    tick();
+  });
+  assert.ok(/^HTTP\/1\.1 (201|400)/.test(chunked), chunked.slice(0, 80));
+  // 4. server still answers quickly while slow sockets are held
+  const t0 = Date.now();
+  const rs = await Promise.all(Array.from({ length: 20 }, () => call("GET", "/agents")));
+  assert.ok(rs.every(r => r.status === 200));
+  assert.ok(Date.now() - t0 < 3000, "server stalled behind slow clients");
+  const ok = await call("POST", "/agents", { name: "After Slow 88", instructions: "fine" });
+  assert.equal(ok.status, 201);
+  // 5. no aborted-create ghost agents, roster parses and has no duplicates
+  await new Promise(r => setTimeout(r, 100));
+  const after_ = roster();
+  const ids = (Array.isArray(after_) ? after_ : after_.agents || []).map(a => a.id);
+  assert.equal(new Set(ids).size, ids.length);
+  assert.ok(!JSON.stringify(after_).includes("Abort88"), "aborted create must not persist");
+  assert.ok(count(after_) >= count(before));
+  // 6. many concurrent council streams on custom agents
+  const mk = await Promise.all([1, 2].map(i => call("POST", "/agents", { name: `Stream88 ${i}`, instructions: "x" })));
+  const cs = await Promise.all(Array.from({ length: 15 }, () => call("POST", "/council", { topic: "t", agents: mk.map(m => m.body.id), rounds: 1 })));
+  assert.ok(cs.every(c => c.status === 200), JSON.stringify(cs.map(c => c.status)));
+  slow.forEach(s => s.destroy());
+  for (const id of [ok.body.id, ...mk.map(m => m.body.id), chunked.includes("201") ? registry.getAgent("Bytewise 88 Ж")?.id : null].filter(Boolean)) await call("DELETE", `/agents/${id}`);
+});

@@ -251,6 +251,9 @@ NOT_A_FINDING.push(
   // "This system's edge cases can be found in its own source code, which we can search directly."
   /\b(edge\s+cases?|bugs?|answers?)\b[^.]{0,40}\bcan\s+be\s+found\s+in\s+(its|the|our)\s+(own\s+)?(source|code)/i,
   /\b(the\s+)?src\b[^.]{0,30}\bcontains\s+the\s+core\s+functionality\b/i,
+  // CI 50702510824: edge-critic eureka "The identified comments provide clear indicators of potential edge cases that require testing…"
+  /\b(indicators?|signs?|hints?)\s+of\s+(potential|possible)\s+edge\s+cases?\b/i,
+  /\b(potential|possible)\s+edge\s+cases?\s+(that\s+)?(require|need|warrant)\s+(further\s+)?testing\b/i,
   /\b(straightforward|seamless)\b[^.]{0,80}\bno\s+(immediate\s+)?(issues|problems)\b/i,
   // a terminal echo read as proof about a feature: "...supports basic command execution", "can execute basic shell commands"
   /\b(supports?|can\s+execute|appears\s+to\s+support)\s+basic\s+(shell\s+)?commands?(\s+execution)?\b/i,
@@ -454,7 +457,10 @@ export function ownTurn(text, roster = []) {
 // thanking a person for its own tool output. The agent made that call; say so.
 export function ownOutput(text) {
   return String(text ?? "").replace(/(^|[.!?]\s+)(?:it\s+(?:seems|looks\s+like|appears)\s+(?:that\s+)?)?you(?:'ve|\s+have)\s+(?:provided|shared|given|sent)(?:\s+(?:me|us))?\s+(?:with\s+)?/gi,
-    (m, lead) => `${lead}My tool output shows `);
+    (m, lead) => `${lead}My tool output shows `)
+    // CI 50702510824: "Based on the provided code snippet, it appears…" after its own harness.read
+    .replace(/\bbased\s+on\s+the\s+(code\s+snippet|code|snippet|output|file)\s+you(?:'ve|\s+have)?\s+(provided|shared)\b/gi, "Based on my tool output")
+    .replace(/\bbased\s+on\s+the\s+provided\s+(code\s+snippet|code|snippet|file)\b/gi, "Based on my tool output");
 }
 
 // Seen live (CI 49715915986): grok-main wrote "Grok Main, I think testing file upload limits is…",

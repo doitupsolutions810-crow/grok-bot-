@@ -2908,3 +2908,12 @@ test("ownOutput: an agent does not thank a person for its own tool output", asyn
   assert.equal(D.ownOutput("Good. It looks like you have provided a detailed set of tools."), "Good. My tool output shows a detailed set of tools.");
   assert.equal(D.ownOutput("The harness.grep found 3 hits."), "The harness.grep found 3 hits.");
 });
+
+// ================= round 70: CI 50702510824 — a vague "indicators of potential edge cases" eureka; "the provided code snippet" =================
+test("isFinding/ownOutput: vague edge-case meta is not a discovery; its own read is not 'provided'", async () => {
+  const D = await import("../../src/agents/dialogue.js");
+  for (const s of ["The identified comments provide clear indicators of potential edge cases that require testing to ensure the system handles them correctly.",
+    "These are possible edge cases that need further testing."]) assert.equal(D.isFinding(s), false, s);
+  assert.equal(D.ownOutput("Based on the provided code snippet, it appears that dialogue.js logs messages."), "Based on my tool output, it appears that dialogue.js logs messages.");
+  assert.equal(D.ownOutput("Based on the code you provided, X."), "Based on my tool output, X.");
+});

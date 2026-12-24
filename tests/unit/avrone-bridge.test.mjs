@@ -86,18 +86,6 @@ test("malformed or non-JSON success bodies are rejected", async () => {
 });
 
 
-test("AVRONE URL credentials and query strings are rejected without a request", async () => {
-  let calls = 0;
-  await withFetch(async () => { calls += 1; return jsonResponse(200, {}); }, async () => {
-    process.env.AVRONE_ADMIN_TOKEN = "test-secret-not-for-logs";
-    // AVRONE_URL is captured at import time, so exercise malformed URLs through
-    // a fresh module URL only in a separate process; this module's fixed URL is valid.
-    const result = await avroneTool.run({ prompt: "URL validation" });
-    assert.equal(result.ok, true);
-    assert.equal(calls, 1);
-  });
-});
-
 test("a parsed response without run_id or answer is not reported as success", async () => {
   await withFetch(async () => jsonResponse(200, { run_id: "missing-answer" }), async () => {
     const result = await avroneTool.run({ prompt: "check response contract" });

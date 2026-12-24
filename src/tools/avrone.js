@@ -34,18 +34,35 @@ export const avroneTool = {
       // Read at call time so secret rotation does not require a module reload.
       const adminToken = String(process.env.AVRONE_ADMIN_TOKEN || "").trim();
       if (adminToken) headers["X-Admin-Token"] = adminToken;
+      let base;
+      try {
+        base = new URL(AVRONE_URL);
+      } catch {
+        return { error: "AVRONE_URL must be a valid HTTP(S) URL" };
+      }
+      if (!["http:", "https:"].includes(base.protocol) ||
+          base.username || base.password || base.search || base.hash) {
+        return { error: "AVRONE_URL must not contain credentials, a query, or a fragment" };
+      }
       const res = await fetch(`${AVRONE_URL}/api/chat`, {
         method: "POST",
         headers,
+        redirect: "error",
         body: JSON.stringify({ message: prompt.slice(0, 50_000), mode }),
         signal: AbortSignal.timeout(Number(process.env.AVRONE_TIMEOUT_MS) || 15 * 60_000)
       });
       if (!res.ok) return { error: `AVRONE ${mode} failed: HTTP ${res.status}` };
       const out = await res.json().catch(() => null);
-      if (!out || typeof out !== "object") return { error: `AVRONE ${mode} returned a non-JSON body` };
-      return { ok: true, mode, runId: out.run_id, answer: out.answer ?? out };
+      if (!out || typeof out !== "object" || Array.isArray(out)) {
+        return { error: `AVRONE ${mode} returned a non-JSON body` };
+      }
+      if (typeof out.run_id !== "string" || !out.run_id.trim() ||
+          typeof out.answer !== "string" || !out.answer.trim()) {
+        return { error: `AVRONE ${mode} returned an invalid response contract` };
+      }
+      return { ok: true, mode, runId: out.run_id.trim(), answer: out.answer };
     } catch (e) {
-      return { error: `AVRONE unreachable at ${AVRONE_URL}: ${e.message}` };
+      return { error: `AVRONE unreachable: ${e.message}` };
     }
   }
 };

@@ -1,7 +1,9 @@
 name: live-tests
 on:
-  push: { branches: [main] }
+  push:
+    branches: ["**"]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 permissions:

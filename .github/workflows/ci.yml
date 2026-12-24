@@ -1,7 +1,11 @@
 name: live-tests
 on:
   push: { branches: [main] }
+  pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 # a newer push supersedes older live runs (each takes up to ~30 min of runner time)
 concurrency:
@@ -9,7 +13,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Offline edge-case suite
+        run: npm install --no-audit --no-fund && npm test
+
   live:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04    # pinned: ubuntu-latest migrated to Ubuntu 26 on 2026-10-19 (actions/runner-images#14748)
     timeout-minutes: 120
     env:
@@ -23,9 +38,6 @@ jobs:
 
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-
-      - name: Offline edge-case suite (agents CRUD, custom instructions, ledger, approvals, scheduler)
-        run: npm install --no-audit --no-fund && npm test
 
       - name: Config compatibility check (core + full profile)
         run: |

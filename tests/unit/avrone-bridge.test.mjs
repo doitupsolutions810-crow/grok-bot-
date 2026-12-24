@@ -49,7 +49,7 @@ test("blank admin token is omitted rather than sent as an empty credential", asy
   process.env.AVRONE_ADMIN_TOKEN = "   ";
   await withFetch(async (_url, init) => {
     assert.equal(Object.hasOwn(init.headers, "X-Admin-Token"), false);
-    return jsonResponse(200, { answer: "local-only response" });
+    return jsonResponse(200, { run_id: "local-1", answer: "local-only response" });
   }, async () => {
     const result = await avroneTool.run({ prompt: "hello" });
     assert.equal(result.ok, true);
@@ -105,7 +105,7 @@ test("prompt payload is capped at 50,000 characters", async () => {
   await withFetch(async (_url, init) => {
     const body = JSON.parse(init.body);
     assert.equal(body.message.length, 50_000);
-    return jsonResponse(200, { answer: "bounded" });
+    return jsonResponse(200, { run_id: "bounded-1", answer: "bounded" });
   }, async () => {
     const result = await avroneTool.run({ prompt: "x".repeat(50_250) });
     assert.equal(result.answer, "bounded");

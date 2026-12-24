@@ -29,9 +29,14 @@ export const avroneTool = {
     }
     const mode = args.mode === "deep" ? "deep" : "squad";
     try {
+      const headers = { "Content-Type": "application/json" };
+      // AVRONE requires X-Admin-Token for callers outside its loopback interface.
+      // Read at call time so secret rotation does not require a module reload.
+      const adminToken = String(process.env.AVRONE_ADMIN_TOKEN || "").trim();
+      if (adminToken) headers["X-Admin-Token"] = adminToken;
       const res = await fetch(`${AVRONE_URL}/api/chat`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify({ message: prompt.slice(0, 50_000), mode }),
         signal: AbortSignal.timeout(Number(process.env.AVRONE_TIMEOUT_MS) || 15 * 60_000)
       });

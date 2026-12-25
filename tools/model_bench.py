@@ -629,6 +629,22 @@ def bench_model(ollama: Ollama, model: str, protocol: str, deep: bool,
     return res
 
 
+def safe_endpoint(value: str) -> str:
+    """Keep a useful endpoint identity without publishing credentials, paths or query strings."""
+    try:
+        from urllib.parse import urlsplit
+        parsed = urlsplit(str(value))
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            return "configured-endpoint"
+        host = parsed.hostname
+        if ":" in host and not host.startswith("["):
+            host = f"[{host}]"
+        port = f":{parsed.port}" if parsed.port is not None else ""
+        return f"{parsed.scheme}://{host}{port}"
+    except (TypeError, ValueError):
+        return "configured-endpoint"
+
+
 def write_results(path: str, results: dict[str, Any]) -> None:
     # Validate every incremental checkpoint before it becomes an artifact.
     validate_model_evaluation(results)
@@ -672,7 +688,7 @@ def main() -> int:
             "python": platform.python_version(),
         },
         # Compatibility fields for existing consumers:
-        "base": args.base, "started": started, "models": [],
+        "base": safe_endpoint(args.base), "started": started, "models": [],
     }
     print(f"AVRONE live model bench | protocol={args.protocol} | models={models}")
     ollama.wait_healthy("bench start")

@@ -55,7 +55,7 @@ test("image asset registration refuses traversal, invalid subfolders and unsuppo
     await assert.rejects(registerImageAsset({ filename: "../secret.png", assetRoot: f.root, registryDir: f.registryDir }), /plain file name/);
     await assert.rejects(registerImageAsset({ filename: "generated.png", subfolder: "../private", assetRoot: f.root, registryDir: f.registryDir }), /unsafe path component/);
     fs.writeFileSync(path.join(f.root, "payload.txt"), "not an image");
-    await assert.rejects(registerImageAsset({ filename: "payload.txt", assetRoot: f.root, registryDir: f.registryDir }), /unsupported image media type/);
+    await assert.rejects(registerImageAsset({ filename: "payload.txt", assetRoot: f.root, registryDir: f.registryDir }), /unsupported media type/);
     fs.writeFileSync(path.join(f.root, "wrong.jpg"), PNG_BYTES);
     await assert.rejects(registerImageAsset({ filename: "wrong.jpg", assetRoot: f.root, registryDir: f.registryDir }), /do not match/);
     assert.equal(fs.readdirSync(f.registryDir).length, 0);
@@ -155,5 +155,26 @@ test("audio and video registration reject extension/signature mismatches and cro
       /must be of type video/,
     );
     assert.equal(fs.readdirSync(f.registryDir).length, 0);
+  } finally { f.cleanup(); }
+});
+
+
+test("video webm and audio mp3 signatures are recognized", async () => {
+  const f = fixture();
+  try {
+    const mp3 = Buffer.from("ID3\x04\x00\x00\x00\x00\x00\x00metadata");
+    const webm = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x93, 0x42, 0x82, 0x88]);
+    fs.writeFileSync(path.join(f.root, "speech.mp3"), mp3);
+    fs.writeFileSync(path.join(f.root, "screen.webm"), webm);
+    const audio = await registerAudioAsset({
+      filename: "speech.mp3", owner: "voice-agent", assetRoot: f.root, registryDir: f.registryDir,
+    });
+    const video = await registerVideoAsset({
+      filename: "screen.webm", owner: "video-agent", assetRoot: f.root, registryDir: f.registryDir,
+    });
+    assert.equal(audio.media_type, "audio/mpeg");
+    assert.equal(video.media_type, "video/webm");
+    assert.ok(await verifyAssetContent(audio.asset_id, { registryDir: f.registryDir, assetRoot: f.root }));
+    assert.ok(await verifyAssetContent(video.asset_id, { registryDir: f.registryDir, assetRoot: f.root }));
   } finally { f.cleanup(); }
 });

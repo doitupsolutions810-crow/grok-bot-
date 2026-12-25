@@ -42,10 +42,12 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import platform
 import re
 import subprocess
 import sys
 import time
+import uuid
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -603,10 +605,12 @@ def stage_deep(ollama: Ollama, model: str, protocol: str, first_answer: str,
 def bench_model(ollama: Ollama, model: str, protocol: str, deep: bool,
                 max_steps: int, pull_timeout: int) -> dict[str, Any]:
     t0 = time.monotonic()
-    res: dict[str, Any] = {"model": model, "protocol": protocol, "available": True,
+    res: dict[str, Any] = {"model": model, "provider": "ollama", "revision": None,
+                           "protocol": protocol, "available": True,
                            "score": None, "stages": {}, "error": None}
     if not ollama.ensure_model(model, pull_timeout):
-        res.update(available=False, error="pull failed / model unavailable")
+        res.update(available=False, error="pull failed / model unavailable",
+                   duration_s=round(time.monotonic() - t0, 1))
         return res
     ollama.wait_healthy("before model run")
 
@@ -650,9 +654,22 @@ def main() -> int:
 
     models = [m.strip() for m in args.models.split(",") if m.strip()]
     ollama = Ollama(args.base, args.health_wait, args.retries, args.chat_timeout)
-    results: dict[str, Any] = {"protocol": args.protocol, "base": args.base,
-                               "started": datetime.now(timezone.utc).isoformat(),
-                               "models": []}
+    started = datetime.now(timezone.utc).isoformat()
+    results: dict[str, Any] = {
+        "evaluation_version": "model-evaluation/1",
+        "evaluation_id": str(uuid.uuid4()),
+        "created_at": started,
+        "suite": "avrone-agent-orchestration",
+        "protocol": args.protocol,
+        "runtime": "ollama",
+        "hardware": {
+            "os": platform.system(),
+            "architecture": platform.machine(),
+            "python": platform.python_version(),
+        },
+        # Compatibility fields for existing consumers:
+        "base": args.base, "started": started, "models": [],
+    }
     print(f"AVRONE live model bench | protocol={args.protocol} | models={models}")
     ollama.wait_healthy("bench start")
 
@@ -662,8 +679,10 @@ def main() -> int:
             r = bench_model(ollama, model, args.protocol, not args.no_deep,
                             args.max_steps, args.pull_timeout)
         except Exception as e:  # per-model isolation: never kill the bench
-            r = {"model": model, "protocol": args.protocol, "available": True,
-                 "score": None, "stages": {}, "error": f"{type(e).__name__}: {e}"}
+            r = {"model": model, "provider": "ollama", "revision": None,
+                 "protocol": args.protocol, "available": True,
+                 "score": None, "stages": {}, "error": f"{type(e).__name__}: {e}",
+                 "duration_s": None}
         results["models"].append(r)
         write_results(args.out, results)
         if r.get("score") is not None:

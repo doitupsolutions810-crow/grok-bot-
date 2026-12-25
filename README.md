@@ -57,7 +57,12 @@ To verify the stack without GitHub Actions, run `./verify.sh`. It waits up to 60
 - `GET /approvals`, `POST /approvals/:id/decision` — Auto Review
 - `GET /ledger`, `POST /feedback` — trace ledger + run feedback
 - `POST /x/trigger` — webhook variant of the @mention poller
-- Plus: `/tools/:name/invoke`, `/rag/*`, `/vision`, `/voice/*`, `/tasks`, `/images/:file`, `/docker/containers`
+- Plus: `/tools/:name/invoke`, `/rag/*`, `/vision`, `/voice/*`, `/tasks`, `/images/:file`, `/docker/containers`, `/assets/register`, `/assets/:assetId` and `/assets/:assetId/content`
+
+
+### Content-addressed multimodal assets
+
+Generated images, Piper speech output, and files registered from the output workspace use the same private asset registry. References include a SHA-256 digest, media type, byte size, owner, sensitivity, and bounded provenance. Binary data stays in the output volume; the authenticated content route verifies the file signature and digest before serving it. Supported formats include PNG/JPEG/WebP/GIF, WAV/MP3/Ogg/FLAC/M4A, and MP4/MOV/WebM/MKV. Register an existing output file with `POST /api/assets/register` using `{kind, filename, subfolder?, jobId?, agentId?, sensitivity?, provenance?}`.
 
 ## Configuration
 

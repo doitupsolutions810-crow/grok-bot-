@@ -178,3 +178,34 @@ test("video webm and audio mp3 signatures are recognized", async () => {
     assert.ok(await verifyAssetContent(video.asset_id, { registryDir: f.registryDir, assetRoot: f.root }));
   } finally { f.cleanup(); }
 });
+
+
+test("asset metadata is checked against the shared asset-reference v1 contract", async () => {
+  const f = fixture();
+  try {
+    const asset = await registerImageAsset({
+      filename: "generated.png", owner: "contract-test",
+      provenance: { provider: "unit-test", revision: 1 },
+      assetRoot: f.root, registryDir: f.registryDir,
+    });
+    const recordPath = path.join(f.registryDir, `${asset.asset_id}.json`);
+    const original = JSON.parse(fs.readFileSync(recordPath, "utf8"));
+    assert.equal(original.asset_version, "asset-reference/1");
+    assert.match(original.sha256, /^[a-f0-9]{64}$/);
+    assert.equal(original.storage_uri, `/api/assets/${asset.asset_id}/content`);
+    assert.equal(typeof original.created_at, "string");
+    assert.equal(original.sensitivity, "private");
+    assert.deepEqual(readAssetReference(asset.asset_id, { registryDir: f.registryDir }), asset);
+
+    for (const [key, value] of [
+      ["sha256", "not-a-digest"],
+      ["media_type", "application/octet-stream"],
+      ["sensitivity", "unknown"],
+      ["unexpected", "field"],
+    ]) {
+      fs.writeFileSync(recordPath, JSON.stringify({ ...original, [key]: value }), { mode: 0o600 });
+      assert.equal(readAssetReference(asset.asset_id, { registryDir: f.registryDir }), null, key);
+      assert.equal(await verifyAssetContent(asset.asset_id, { registryDir: f.registryDir, assetRoot: f.root }), null, key);
+    }
+  } finally { f.cleanup(); }
+});

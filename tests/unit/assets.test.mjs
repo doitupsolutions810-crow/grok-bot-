@@ -45,7 +45,7 @@ test("image asset registration writes a content-addressed reference without leak
     assert.deepEqual(lookup, asset);
     const verified = await verifyAssetContent(asset.asset_id, { registryDir: f.registryDir, assetRoot: f.root });
     assert.equal(verified.reference.asset_id, asset.asset_id);
-    assert.deepEqual(fs.readFileSync(verified.filePath), PNG_BYTES);
+    assert.deepEqual(verified.content, PNG_BYTES);
   } finally { f.cleanup(); }
 });
 

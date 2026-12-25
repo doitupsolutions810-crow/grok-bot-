@@ -209,3 +209,20 @@ test("asset metadata is checked against the shared asset-reference v1 contract",
     }
   } finally { f.cleanup(); }
 });
+
+
+test("asset registry rejects a tampered record that claims an oversized file", async () => {
+  const f = fixture();
+  try {
+    const asset = await registerImageAsset({
+      filename: "generated.png", owner: "size-test",
+      assetRoot: f.root, registryDir: f.registryDir,
+    });
+    const recordPath = path.join(f.registryDir, `${asset.asset_id}.json`);
+    const record = JSON.parse(fs.readFileSync(recordPath, "utf8"));
+    record.size_bytes = 128 * 1024 * 1024 + 1;
+    fs.writeFileSync(recordPath, JSON.stringify(record), { mode: 0o600 });
+    assert.equal(readAssetReference(asset.asset_id, { registryDir: f.registryDir }), null);
+    assert.equal(await verifyAssetContent(asset.asset_id, { registryDir: f.registryDir, assetRoot: f.root }), null);
+  } finally { f.cleanup(); }
+});

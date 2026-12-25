@@ -115,18 +115,50 @@ export async function testProposal(p) {
 }
 
 export function applyProposal(p, by = "owner") {
-  if (p.status !== "passed") throw new Error(`only a proposal that passed its tests can be applied (this one is ${p.status})`);
+  if (p.status !== "passed") throw new Error("only a proposal that passed its tests can be applied (this one is " + p.status + ")");
   for (const f of p.files) safeRel(f.path, { write: true });          // re-check at apply time
   const backup = path.join(STORE(), p.id, "backup");
-  for (const f of p.files) {
-    const abs = path.join(ROOT(), f.path);
-    if (fs.existsSync(abs)) { fs.mkdirSync(path.dirname(path.join(backup, f.path)), { recursive: true }); fs.copyFileSync(abs, path.join(backup, f.path)); }
-    fs.mkdirSync(path.dirname(abs), { recursive: true });
-    fs.writeFileSync(abs, f.content);
+  const attempted = [];
+  const previousState = { status: p.status, appliedAt: p.appliedAt, appliedBy: p.appliedBy };
+  try {
+    for (const f of p.files) {
+      const abs = path.join(ROOT(), f.path);
+      const saved = path.join(backup, f.path);
+      if (fs.existsSync(abs)) {
+        fs.mkdirSync(path.dirname(saved), { recursive: true });
+        fs.copyFileSync(abs, saved);
+      }
+      fs.mkdirSync(path.dirname(abs), { recursive: true });
+      // Register before writing: writeFileSync may create/truncate a file before it throws.
+      attempted.push({ abs, saved });
+      fs.writeFileSync(abs, f.content);
+    }
+    Object.assign(p, { status: "applied", appliedAt: new Date().toISOString(), appliedBy: by });
+    saveProposal(p);
+  } catch (error) {
+    const rollbackErrors = [];
+    for (const { abs, saved } of attempted.reverse()) {
+      try {
+        if (fs.existsSync(saved)) {
+          fs.mkdirSync(path.dirname(abs), { recursive: true });
+          fs.copyFileSync(saved, abs);
+        } else {
+          fs.rmSync(abs, { force: true });
+        }
+      } catch (rollbackError) {
+        rollbackErrors.push(rollbackError);
+      }
+    }
+    Object.assign(p, previousState);
+    if (rollbackErrors.length) {
+      throw new AggregateError(
+        [error, ...rollbackErrors],
+        "proposal apply failed and rollback was incomplete; recovery backups remain at " + backup
+      );
+    }
+    throw error;
   }
-  Object.assign(p, { status: "applied", appliedAt: new Date().toISOString(), appliedBy: by });
-  saveProposal(p);
-  lattice.record("eureka", { agent: p.agent, text: `Harness upgrade applied: ${p.title}` });
+  lattice.record("eureka", { agent: p.agent, text: "Harness upgrade applied: " + p.title });
   return p;
 }
 

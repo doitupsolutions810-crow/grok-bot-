@@ -473,9 +473,8 @@ export function makeRouter({ tools, docker }) {
     const verified = await verifyAssetContent(req.params.assetId);
     if (!verified) return res.status(404).json({ error: "asset unavailable or integrity check failed" });
     res.type(verified.reference.media_type);
-    res.sendFile(verified.filePath, error => {
-      if (error && !res.headersSent) res.status(404).json({ error: "asset content unavailable" });
-    });
+    res.set("Cache-Control", "private, no-store");
+    res.send(verified.content);
   });
 
   r.get("/images/:file", (req, res) => {

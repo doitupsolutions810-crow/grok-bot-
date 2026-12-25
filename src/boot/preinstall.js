@@ -9,8 +9,10 @@ const REQUIRED_IMAGES = [
 ];
 // Env-driven model set: MODELS_REQUIRED drives both preinstall and teammate
 // validation, so CI (qwen2.5:3b) and prod (your GPU models) diverge cleanly.
+const EMBED_MODEL = process.env.EMBED_MODEL || "nomic-embed-text";
 const REQUIRED_MODELS = (process.env.MODELS_REQUIRED || `${process.env.LLM_MODEL || "llama3.1:8b"},nomic-embed-text`)
   .split(",").map(s => s.trim()).filter(Boolean);
+if (!REQUIRED_MODELS.includes(EMBED_MODEL)) REQUIRED_MODELS.push(EMBED_MODEL);
 if (process.env.ENABLE_VISION === "true") REQUIRED_MODELS.push("llava:7b");
 
 // A slow first model pull (qwen2.5:3b is ~1.9 GB) must not race the LLM
@@ -66,7 +68,7 @@ export async function preinstall(docker, { log = console.log } = {}) {
   // Model presence is not readiness: on a cold CPU-only start, the embedding
   // runner can take longer than the HTTP health probe to load its weights.
   // Warm it with a real vector before strict subsystem self-tests begin.
-  await warmEmbedding(ollama, process.env.EMBED_MODEL || "nomic-embed-text", log);
+  await warmEmbedding(ollama, EMBED_MODEL, log);
   await waitForHttp(browserProbe(), log, "browser", docker ? {} : { optional: true, timeout: 6_000 });
   await waitForHttp(
     process.env.COMFYUI_URL || "http://comfyui:8188",

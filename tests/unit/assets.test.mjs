@@ -1,0 +1,100 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import crypto from "node:crypto";
+
+import { registerImageAsset, readAssetReference, verifyAssetContent } from "../../src/agents/assets.js";
+
+function fixture() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "grok-assets-root-"));
+  const registryDir = fs.mkdtempSync(path.join(os.tmpdir(), "grok-assets-index-"));
+  fs.writeFileSync(path.join(root, "generated.png"), Buffer.from("test-image-content"));
+  return { root, registryDir, cleanup: () => {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(registryDir, { recursive: true, force: true });
+  } };
+}
+
+test("image asset registration writes a content-addressed reference without leaking the disk path", async () => {
+  const f = fixture();
+  try {
+    const asset = await registerImageAsset({
+      filename: "generated.png", owner: "image-agent", jobId: "job-42",
+      agentId: "image-agent", sensitivity: "private",
+      provenance: { provider: "comfyui", prompt_id: "prompt-42" },
+      assetRoot: f.root, registryDir: f.registryDir,
+    });
+    assert.equal(asset.asset_version, "asset-reference/1");
+    assert.match(asset.asset_id, /^[0-9a-f-]{36}$/);
+    assert.equal(asset.sha256, crypto.createHash("sha256").update("test-image-content").digest("hex"));
+    assert.equal(asset.media_type, "image/png");
+    assert.equal(asset.size_bytes, Buffer.byteLength("test-image-content"));
+    assert.equal(asset.owner, "image-agent");
+    assert.equal(asset.job_id, "job-42");
+    assert.equal(asset.storage_uri, `/api/assets/${asset.asset_id}/content`);
+    assert.equal(Object.hasOwn(asset, "storage_path"), false);
+
+    const lookup = readAssetReference(asset.asset_id, { registryDir: f.registryDir });
+    assert.deepEqual(lookup, asset);
+    const verified = await verifyAssetContent(asset.asset_id, { registryDir: f.registryDir, assetRoot: f.root });
+    assert.equal(verified.reference.asset_id, asset.asset_id);
+    assert.equal(fs.readFileSync(verified.filePath, "utf8"), "test-image-content");
+  } finally { f.cleanup(); }
+});
+
+test("image asset registration refuses traversal, invalid subfolders and unsupported media types", async () => {
+  const f = fixture();
+  try {
+    await assert.rejects(registerImageAsset({ filename: "../secret.png", assetRoot: f.root, registryDir: f.registryDir }), /plain file name/);
+    await assert.rejects(registerImageAsset({ filename: "generated.png", subfolder: "../private", assetRoot: f.root, registryDir: f.registryDir }), /unsafe path component/);
+    fs.writeFileSync(path.join(f.root, "payload.txt"), "not an image");
+    await assert.rejects(registerImageAsset({ filename: "payload.txt", assetRoot: f.root, registryDir: f.registryDir }), /unsupported image media type/);
+    assert.equal(fs.readdirSync(f.registryDir).length, 0);
+  } finally { f.cleanup(); }
+});
+
+test("image asset registration refuses symlinked target and symlinked directory components", async () => {
+  const f = fixture();
+  try {
+    const outside = path.join(os.tmpdir(), `grok-asset-outside-${Date.now()}.png`);
+    fs.writeFileSync(outside, "outside");
+    fs.symlinkSync(outside, path.join(f.root, "linked.png"));
+    await assert.rejects(registerImageAsset({ filename: "linked.png", assetRoot: f.root, registryDir: f.registryDir }), /single-link file/);
+    fs.mkdirSync(path.join(f.root, "real-subdir"));
+    fs.symlinkSync(path.join(f.root, "real-subdir"), path.join(f.root, "linked-dir"));
+    await assert.rejects(registerImageAsset({ filename: "generated.png", subfolder: "linked-dir", assetRoot: f.root, registryDir: f.registryDir }), /real directories/);
+    fs.rmSync(outside, { force: true });
+  } finally { f.cleanup(); }
+});
+
+test("asset content verification detects files modified after registration", async () => {
+  const f = fixture();
+  try {
+    const asset = await registerImageAsset({ filename: "generated.png", owner: "test", assetRoot: f.root, registryDir: f.registryDir });
+    fs.writeFileSync(path.join(f.root, "generated.png"), "modified content");
+    assert.equal(await verifyAssetContent(asset.asset_id, { registryDir: f.registryDir, assetRoot: f.root }), null);
+  } finally { f.cleanup(); }
+});
+
+test("asset content verification rejects unknown and malformed asset identifiers", async () => {
+  const f = fixture();
+  try {
+    assert.equal(readAssetReference("../../etc/passwd", { registryDir: f.registryDir }), null);
+    assert.equal(await verifyAssetContent("not-a-uuid", { registryDir: f.registryDir, assetRoot: f.root }), null);
+  } finally { f.cleanup(); }
+});
+
+test("image asset size cap is enforced before a reference is persisted", async () => {
+  const f = fixture();
+  const prior = process.env.ASSET_MAX_BYTES;
+  try {
+    process.env.ASSET_MAX_BYTES = "4";
+    await assert.rejects(registerImageAsset({ filename: "generated.png", assetRoot: f.root, registryDir: f.registryDir }), /asset size/);
+    assert.equal(fs.readdirSync(f.registryDir).length, 0);
+  } finally {
+    if (prior === undefined) delete process.env.ASSET_MAX_BYTES; else process.env.ASSET_MAX_BYTES = prior;
+    f.cleanup();
+  }
+});

@@ -199,6 +199,27 @@ export async function registerVideoAsset(options = {}) {
   return registerMediaAsset({ ...options, allowedKinds: ["video"] });
 }
 
+function validRfc3339DateTime(value) {
+  if (typeof value !== "string") return false;
+  const match = /^([0-9]{4})-([0-9]{2})-([0-9]{2})[Tt]([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\.[0-9]+)?(?:[Zz]|([+-])([0-9]{2}):([0-9]{2}))$/.exec(value);
+  if (!match) return false;
+  const [, yearText, monthText, dayText, hourText, minuteText, secondText,
+    , offsetHourText, offsetMinuteText] = match;
+  const year = Number(yearText);
+  const month = Number(monthText);
+  const day = Number(dayText);
+  const hour = Number(hourText);
+  const minute = Number(minuteText);
+  const second = Number(secondText);
+  const leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const daysInMonth = [31, leapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  if (year < 1 || month < 1 || month > 12 || day < 1 || day > daysInMonth[month - 1] ||
+      hour > 23 || minute > 59 || second > 59) return false;
+  if (offsetHourText !== undefined &&
+      (Number(offsetHourText) > 23 || Number(offsetMinuteText) > 59)) return false;
+  return Number.isFinite(Date.parse(value));
+}
+
 function validAssetRecord(record, assetId) {
   if (!record || typeof record !== "object" || Array.isArray(record)) return false;
   const allowed = new Set([
@@ -210,9 +231,9 @@ function validAssetRecord(record, assetId) {
   if (record.asset_version !== "asset-reference/1" || record.asset_id !== assetId) return false;
   if (!/^[a-f0-9]{64}$/.test(record.sha256 || "")) return false;
   if (![...MIME.values()].some(media => media.mime === record.media_type)) return false;
-  if (!Number.isSafeInteger(record.size_bytes) || record.size_bytes < 1 || record.size_bytes > maxAssetBytes()) return false;
-  if (record.storage_uri !== `/api/assets/${assetId}/content` || record.storage_uri.length > 2048) return false;
-  if (typeof record.created_at !== "string" || !Number.isFinite(Date.parse(record.created_at))) return false;
+  if (!Number.isSafeInteger(record.size_bytes) || record.size_bytes < 0 || record.size_bytes > maxAssetBytes()) return false;
+  if (typeof record.storage_uri !== "string" || record.storage_uri.length < 1 || record.storage_uri.length > 2048) return false;
+  if (!validRfc3339DateTime(record.created_at)) return false;
   if (typeof record.owner !== "string" || !record.owner.trim() || record.owner.length > 128) return false;
   if (record.job_id !== null && record.job_id !== undefined &&
       (typeof record.job_id !== "string" || !record.job_id.trim() || record.job_id.length > 128)) return false;

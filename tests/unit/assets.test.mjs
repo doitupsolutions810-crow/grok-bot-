@@ -197,10 +197,18 @@ test("asset metadata is checked against the shared asset-reference v1 contract",
     assert.equal(original.sensitivity, "private");
     assert.deepEqual(readAssetReference(asset.asset_id, { registryDir: f.registryDir }), asset);
 
+    const offsetTimestamp = { ...original, created_at: "2026-12-25T05:00:00.125+05:30" };
+    fs.writeFileSync(recordPath, JSON.stringify(offsetTimestamp), { mode: 0o600 });
+    assert.ok(readAssetReference(asset.asset_id, { registryDir: f.registryDir }));
+
     for (const [key, value] of [
       ["sha256", "not-a-digest"],
       ["media_type", "application/octet-stream"],
       ["sensitivity", "unknown"],
+      ["created_at", "December 25, 2026"],
+      ["created_at", "2026-12-25 05:00:00Z"],
+      ["created_at", "2026-02-30T05:00:00Z"],
+      ["created_at", "2026-12-25T05:00:00+0000"],
       ["unexpected", "field"],
     ]) {
       fs.writeFileSync(recordPath, JSON.stringify({ ...original, [key]: value }), { mode: 0o600 });
@@ -242,5 +250,26 @@ test("asset references accept schema-optional provenance metadata", async () => 
     assert.equal(readAssetReference(asset.asset_id, { registryDir: f.registryDir }).asset_id, asset.asset_id);
     const verified = await verifyAssetContent(asset.asset_id, { registryDir: f.registryDir, assetRoot: f.root });
     assert.equal(verified.reference.asset_id, asset.asset_id);
+  } finally { f.cleanup(); }
+});
+
+
+test("Crow OS shared asset-reference conformance vectors are accepted consistently", () => {
+  const f = fixture();
+  try {
+    const vectorsPath = path.resolve("schemas/conformance/asset-reference-v1.json");
+    const vectors = JSON.parse(fs.readFileSync(vectorsPath, "utf8"));
+    assert.equal(vectors.contract, "asset-reference/1");
+    for (const vector of vectors.valid) {
+      const record = { ...vector.value, storage_path: path.join(f.root, "generated.png") };
+      fs.writeFileSync(path.join(f.registryDir, `${record.asset_id}.json`), JSON.stringify(record), { mode: 0o600 });
+      const parsed = readAssetReference(record.asset_id, { registryDir: f.registryDir });
+      assert.equal(parsed.asset_id, record.asset_id, vector.id);
+    }
+    for (const vector of vectors.invalid) {
+      const record = { ...vector.value, storage_path: path.join(f.root, "generated.png") };
+      fs.writeFileSync(path.join(f.registryDir, `${record.asset_id}.json`), JSON.stringify(record), { mode: 0o600 });
+      assert.equal(readAssetReference(record.asset_id, { registryDir: f.registryDir }), null, vector.id);
+    }
   } finally { f.cleanup(); }
 });

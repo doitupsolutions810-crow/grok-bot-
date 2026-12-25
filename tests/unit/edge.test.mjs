@@ -738,6 +738,8 @@ test("voice: bad voice names / empty text / empty audio fail cleanly", async () 
   const voice = await import("../../src/voice/voice.js");
   assert.equal((await voice.speak("hi", "../../etc/x")).error, "bad voice name");
   assert.equal((await voice.speak("  ")).error, "text required");
+  // A normal model id with letters, underscore and hyphens must pass voice validation.
+  assert.equal((await voice.speak("  ", "en_US-lessac-medium")).error, "text required");
   await assert.rejects(voice.transcribe(Buffer.alloc(0)), /empty audio/);
   const api = await full();
   assert.equal((await api("POST", "/voice/stt", { audioBase64: "====" })).status, 400);

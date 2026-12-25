@@ -31,7 +31,7 @@ const DEFAULT_MAX_BYTES = 128 * 1024 * 1024;
 function maxAssetBytes() {
   const value = Number(process.env.ASSET_MAX_BYTES || DEFAULT_MAX_BYTES);
   return Number.isSafeInteger(value) && value > 0
-    ? Math.min(value, 1024 * 1024 * 1024)
+    ? Math.min(value, DEFAULT_MAX_BYTES)
     : DEFAULT_MAX_BYTES;
 }
 
@@ -57,27 +57,31 @@ function safeProvenance(value = {}) {
   return out;
 }
 
+function hasMediaSignatureBytes(bytes, mime) {
+  if (!Buffer.isBuffer(bytes)) return false;
+  if (mime === "image/png") return bytes.length >= 8 && bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+  if (mime === "image/jpeg") return bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  if (mime === "image/gif") return bytes.length >= 6 && ["GIF87a", "GIF89a"].includes(bytes.subarray(0, 6).toString("ascii"));
+  if (mime === "image/webp") return bytes.length >= 12 && bytes.subarray(0, 4).toString("ascii") === "RIFF" && bytes.subarray(8, 12).toString("ascii") === "WEBP";
+  if (mime === "audio/wav") return bytes.length >= 12 && bytes.subarray(0, 4).toString("ascii") === "RIFF" && bytes.subarray(8, 12).toString("ascii") === "WAVE";
+  if (mime === "audio/mpeg") return bytes.length >= 3 &&
+    (bytes.subarray(0, 3).toString("ascii") === "ID3" ||
+     (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0));
+  if (mime === "audio/ogg") return bytes.length >= 4 && bytes.subarray(0, 4).toString("ascii") === "OggS";
+  if (mime === "audio/flac") return bytes.length >= 4 && bytes.subarray(0, 4).toString("ascii") === "fLaC";
+  if (mime === "audio/mp4" || mime === "video/mp4" || mime === "video/quicktime")
+    return bytes.length >= 12 && bytes.subarray(4, 8).toString("ascii") === "ftyp";
+  if (mime === "video/webm" || mime === "video/x-matroska")
+    return bytes.length >= 4 && bytes.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3]));
+  return false;
+}
+
 function hasMediaSignature(file, mime) {
   const fd = fs.openSync(file, "r");
   try {
     const header = Buffer.alloc(16);
     const count = fs.readSync(fd, header, 0, header.length, 0);
-    const bytes = header.subarray(0, count);
-    if (mime === "image/png") return bytes.length >= 8 && bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
-    if (mime === "image/jpeg") return bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
-    if (mime === "image/gif") return bytes.length >= 6 && ["GIF87a", "GIF89a"].includes(bytes.subarray(0, 6).toString("ascii"));
-    if (mime === "image/webp") return bytes.length >= 12 && bytes.subarray(0, 4).toString("ascii") === "RIFF" && bytes.subarray(8, 12).toString("ascii") === "WEBP";
-    if (mime === "audio/wav") return bytes.length >= 12 && bytes.subarray(0, 4).toString("ascii") === "RIFF" && bytes.subarray(8, 12).toString("ascii") === "WAVE";
-    if (mime === "audio/mpeg") return bytes.length >= 3 &&
-      (bytes.subarray(0, 3).toString("ascii") === "ID3" ||
-       (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0));
-    if (mime === "audio/ogg") return bytes.length >= 4 && bytes.subarray(0, 4).toString("ascii") === "OggS";
-    if (mime === "audio/flac") return bytes.length >= 4 && bytes.subarray(0, 4).toString("ascii") === "fLaC";
-    if (mime === "audio/mp4" || mime === "video/mp4" || mime === "video/quicktime")
-      return bytes.length >= 12 && bytes.subarray(4, 8).toString("ascii") === "ftyp";
-    if (mime === "video/webm" || mime === "video/x-matroska")
-      return bytes.length >= 4 && bytes.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3]));
-    return false;
+    return hasMediaSignatureBytes(header.subarray(0, count), mime);
   } finally { fs.closeSync(fd); }
 }
 
@@ -228,9 +232,17 @@ export async function verifyAssetContent(assetId, { registryDir, assetRoot } = {
     const fileStat = fs.lstatSync(target);
     if (fileStat.isSymbolicLink() || !fileStat.isFile() || fileStat.nlink !== 1 ||
         fileStat.size !== record.size_bytes || fileStat.size > maxAssetBytes()) return null;
-    if (!hasMediaSignature(real, record.media_type)) return null;
-    if (await sha256File(real) !== record.sha256) return null;
-    return { reference: publicReference(record), filePath: real };
+    // Read once, hash the exact bounded bytes that the HTTP route will return.
+    const content = fs.readFileSync(real);
+    if (content.length !== record.size_bytes ||
+        !hasMediaSignatureBytes(content.subarray(0, 16), record.media_type)) return null;
+    const digest = crypto.createHash("sha256").update(content).digest("hex");
+    if (digest !== record.sha256) return null;
+    const after = fs.lstatSync(target);
+    if (after.isSymbolicLink() || !after.isFile() || after.nlink !== 1 ||
+        after.dev !== fileStat.dev || after.ino !== fileStat.ino ||
+        after.size !== fileStat.size || after.mtimeMs !== fileStat.mtimeMs) return null;
+    return { reference: publicReference(record), content };
   } catch {
     return null;
   }

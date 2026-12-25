@@ -1,6 +1,7 @@
 // Control-API auth. /api can create shell-capable agents and apply harness code, so it is never
 // open by default: the token is API_TOKEN, or one generated on first boot and kept in
-// DATA_DIR/api-token (printed once to the server log). API_AUTH=off opts out, for a machine
+// DATA_DIR/api-token with mode 0600. The generated value is never logged. API_AUTH=off opts
+// out, for a machine
 // nobody else can reach. GET /api/status and /api/health stay open for boot checks.
 import fs from "node:fs";
 import crypto from "node:crypto";
@@ -21,7 +22,7 @@ export function resolveToken({ env = process.env, file = dataPath("api-token"), 
   } catch {}
   const t = crypto.randomBytes(24).toString("base64url");
   fs.writeFileSync(file, t + "\n", { mode: 0o600 });
-  log(`[auth] control API token generated (kept in DATA_DIR/api-token): ${t}`);
+  log("[auth] control API token generated and stored in DATA_DIR/api-token (mode 0600); value omitted");
   return t;
 }
 

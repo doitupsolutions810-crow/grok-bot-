@@ -22,6 +22,9 @@ COPY . .
 
 ENV NODE_ENV=production PORT=3000
 EXPOSE 3000
-HEALTHCHECK --interval=30s --timeout=5s \
+# Startup performs real model, browser, MCP, RAG, and Docker self-tests before
+# opening the HTTP listener. Cold local-model initialization can exceed the
+# default Docker health-check grace window; do not mark a valid boot unhealthy.
+HEALTHCHECK --interval=30s --timeout=10s --start-period=180s --retries=5 \
   CMD curl -fs http://localhost:3000/api/health || exit 1
 CMD ["node", "src/server.js"]

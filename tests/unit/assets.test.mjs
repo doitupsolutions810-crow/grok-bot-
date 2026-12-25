@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 
-import { registerImageAsset, readAssetReference, verifyAssetContent } from "../../src/agents/assets.js";
+import { registerImageAsset, registerAudioAsset, registerVideoAsset, readAssetReference, verifyAssetContent } from "../../src/agents/assets.js";
 
 const PNG_BYTES = Buffer.concat([
   Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
@@ -104,4 +104,56 @@ test("image asset size cap is enforced before a reference is persisted", async (
     if (prior === undefined) delete process.env.ASSET_MAX_BYTES; else process.env.ASSET_MAX_BYTES = prior;
     f.cleanup();
   }
+});
+
+
+test("audio and video assets use the same content-addressed integrity contract", async () => {
+  const f = fixture();
+  try {
+    const wav = Buffer.from("RIFF0000WAVEfmt ");
+    const mp4 = Buffer.concat([Buffer.alloc(4), Buffer.from("ftypisom0000")]);
+    fs.writeFileSync(path.join(f.root, "voice.wav"), wav);
+    fs.writeFileSync(path.join(f.root, "clip.mp4"), mp4);
+
+    const audio = await registerAudioAsset({
+      filename: "voice.wav", owner: "voice-agent", jobId: "voice-job",
+      provenance: { provider: "piper", voice: "en_US" },
+      assetRoot: f.root, registryDir: f.registryDir,
+    });
+    const video = await registerVideoAsset({
+      filename: "clip.mp4", owner: "video-agent", jobId: "video-job",
+      provenance: { provider: "upload", transcode: "none" },
+      assetRoot: f.root, registryDir: f.registryDir,
+    });
+
+    assert.equal(audio.media_type, "audio/wav");
+    assert.equal(video.media_type, "video/mp4");
+    assert.equal(audio.sha256, crypto.createHash("sha256").update(wav).digest("hex"));
+    assert.equal(video.sha256, crypto.createHash("sha256").update(mp4).digest("hex"));
+    const verifiedAudio = await verifyAssetContent(audio.asset_id, { registryDir: f.registryDir, assetRoot: f.root });
+    const verifiedVideo = await verifyAssetContent(video.asset_id, { registryDir: f.registryDir, assetRoot: f.root });
+    assert.deepEqual(fs.readFileSync(verifiedAudio.filePath), wav);
+    assert.deepEqual(fs.readFileSync(verifiedVideo.filePath), mp4);
+  } finally { f.cleanup(); }
+});
+
+test("audio and video registration reject extension/signature mismatches and cross-kind files", async () => {
+  const f = fixture();
+  try {
+    fs.writeFileSync(path.join(f.root, "fake.wav"), "not a wave file");
+    fs.writeFileSync(path.join(f.root, "still.png"), PNG_BYTES);
+    await assert.rejects(
+      registerAudioAsset({ filename: "fake.wav", assetRoot: f.root, registryDir: f.registryDir }),
+      /do not match/,
+    );
+    await assert.rejects(
+      registerAudioAsset({ filename: "still.png", assetRoot: f.root, registryDir: f.registryDir }),
+      /must be of type audio/,
+    );
+    await assert.rejects(
+      registerVideoAsset({ filename: "still.png", assetRoot: f.root, registryDir: f.registryDir }),
+      /must be of type video/,
+    );
+    assert.equal(fs.readdirSync(f.registryDir).length, 0);
+  } finally { f.cleanup(); }
 });

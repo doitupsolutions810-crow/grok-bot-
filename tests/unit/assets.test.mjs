@@ -260,6 +260,12 @@ test("Crow OS shared asset-reference conformance vectors are accepted consistent
     const vectorsPath = path.resolve("schemas/conformance/asset-reference-v1.json");
     const vectors = JSON.parse(fs.readFileSync(vectorsPath, "utf8"));
     assert.equal(vectors.contract, "asset-reference/1");
+    const schemaPath = path.resolve("schemas/asset-reference-v1.schema.json");
+    const schema = JSON.parse(fs.readFileSync(schemaPath, "utf8"));
+    assert.equal(vectors.schema, "schemas/asset-reference-v1.schema.json");
+    assert.equal(schema.$id, "https://crow-os.local/schemas/asset-reference-v1.schema.json");
+    assert.equal(schema.properties.asset_version.const, vectors.contract);
+    assert.equal(schema.additionalProperties, false);
     for (const vector of vectors.valid) {
       const record = { ...vector.value, storage_path: path.join(f.root, "generated.png") };
       fs.writeFileSync(path.join(f.registryDir, `${record.asset_id}.json`), JSON.stringify(record), { mode: 0o600 });

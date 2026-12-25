@@ -54,6 +54,8 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import Any
 
+from model_eval_contract import validate_model_evaluation
+
 # --------------------------------------------------------------------------
 # Config (env overridable)
 # --------------------------------------------------------------------------
@@ -628,9 +630,11 @@ def bench_model(ollama: Ollama, model: str, protocol: str, deep: bool,
 
 
 def write_results(path: str, results: dict[str, Any]) -> None:
+    # Validate every incremental checkpoint before it becomes an artifact.
+    validate_model_evaluation(results)
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(results, f, indent=2, ensure_ascii=False)
+        json.dump(results, f, indent=2, ensure_ascii=False, allow_nan=False)
     os.replace(tmp, path)
 
 
@@ -681,7 +685,7 @@ def main() -> int:
         except Exception as e:  # per-model isolation: never kill the bench
             r = {"model": model, "provider": "ollama", "revision": None,
                  "protocol": args.protocol, "available": True,
-                 "score": None, "stages": {}, "error": f"{type(e).__name__}: {e}",
+                 "score": None, "stages": {}, "error": f"{type(e).__name__}: {e}"[:2000],
                  "duration_s": None}
         results["models"].append(r)
         write_results(args.out, results)

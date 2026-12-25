@@ -132,8 +132,8 @@ test("audio and video assets use the same content-addressed integrity contract",
     assert.equal(video.sha256, crypto.createHash("sha256").update(mp4).digest("hex"));
     const verifiedAudio = await verifyAssetContent(audio.asset_id, { registryDir: f.registryDir, assetRoot: f.root });
     const verifiedVideo = await verifyAssetContent(video.asset_id, { registryDir: f.registryDir, assetRoot: f.root });
-    assert.deepEqual(fs.readFileSync(verifiedAudio.filePath), wav);
-    assert.deepEqual(fs.readFileSync(verifiedVideo.filePath), mp4);
+    assert.deepEqual(verifiedAudio.content, wav);
+    assert.deepEqual(verifiedVideo.content, mp4);
   } finally { f.cleanup(); }
 });
 

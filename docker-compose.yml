@@ -57,6 +57,8 @@ services:
       WHISPER_URL: ${WHISPER_URL:-}             # full profile: http://whisper:9000 (HTTP STT sidecar)
       PIPER_CMD: ${PIPER_CMD:-}                 # TTS binary override (default: piper)
       AVRONE_URL: ${AVRONE_URL:-}               # the concluding system bridge -> AVRONE
+      AVRONE_ADMIN_TOKEN: ${AVRONE_ADMIN_TOKEN:-} # sent as X-Admin-Token; keep the value in the host .env only
+      AVRONE_TIMEOUT_MS: ${AVRONE_TIMEOUT_MS:-900000}
     volumes:
       - ./config:/app/config
       - ./data:/app/data

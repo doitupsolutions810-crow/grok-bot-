@@ -99,10 +99,19 @@ export async function speak(text, voice = "en_US-lessac-medium") {
     const chunks = [];
     let bytes = 0;
     let tooLarge = false;
+    let timedOut = false;
     let settled = false;
+    const timeoutMsRaw = Number(process.env.PIPER_TIMEOUT_MS || 120000);
+    const timeoutMs = Number.isInteger(timeoutMsRaw) && timeoutMsRaw >= 1000
+      ? Math.min(timeoutMsRaw, 600000) : 120000;
+    const timeout = setTimeout(() => {
+      timedOut = true;
+      try { p.kill("SIGKILL"); } catch {}
+    }, timeoutMs);
     const finish = result => {
       if (settled) return;
       settled = true;
+      clearTimeout(timeout);
       resolve(result);
     };
 
@@ -123,6 +132,7 @@ export async function speak(text, voice = "en_US-lessac-medium") {
     }));
     p.on("close", async code => {
       if (settled) return;
+      if (timedOut) return finish({ ok: false, tts: "piper", error: `Piper exceeded the ${timeoutMs} ms timeout` });
       if (tooLarge) return finish({ ok: false, tts: "piper", error: "generated audio exceeded the 64 MiB limit" });
       if (code !== 0) return finish({ ok: false, tts: "piper", error: `piper exited with code ${code}` });
       if (!bytes || bytes % 2 !== 0) return finish({ ok: false, tts: "piper", error: "piper returned empty or malformed PCM audio" });

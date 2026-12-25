@@ -59,6 +59,7 @@ services:
       AVRONE_URL: ${AVRONE_URL:-}               # the concluding system bridge -> AVRONE
       AVRONE_ADMIN_TOKEN: ${AVRONE_ADMIN_TOKEN:-} # sent as X-Admin-Token; keep the value in the host .env only
       AVRONE_TIMEOUT_MS: ${AVRONE_TIMEOUT_MS:-900000}
+      COMFYUI_READY_TIMEOUT_MS: ${COMFYUI_READY_TIMEOUT_MS:-10000} # optional sidecar readiness wait
     volumes:
       - ./config:/app/config
       - ./data:/app/data

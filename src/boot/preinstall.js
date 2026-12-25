@@ -16,6 +16,20 @@ if (process.env.ENABLE_VISION === "true") REQUIRED_MODELS.push("llava:7b");
 // self-test — the boot waits until Ollama genuinely lists every model.
 const MODEL_PULL_TIMEOUT_MS = 15 * 60_000;
 
+// ComfyUI is an optional sidecar (the default Compose profile does not start
+// it). Waiting on the generic 120s sidecar default when it is intentionally
+// absent delays strict application startup by two minutes. Operators using
+// the full profile can extend this with COMFYUI_READY_TIMEOUT_MS.
+export function comfyUiProbeTimeout(dockerAvailable, raw = process.env.COMFYUI_READY_TIMEOUT_MS) {
+  if (raw !== undefined && String(raw).trim() !== "") {
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed) && parsed >= 0) {
+      return Math.min(parsed, 180_000);
+    }
+  }
+  return dockerAvailable ? 10_000 : 4_000;
+}
+
 export async function preinstall(docker, { log = console.log } = {}) {
   // 1. Pull required images — SKIP any image already present locally, so a
   //    flaky registry round-trip can never block a boot that has what it needs.
@@ -34,7 +48,11 @@ export async function preinstall(docker, { log = console.log } = {}) {
   //    would race a cold container.
   await waitForHttp(`${ollama}/api/tags`, log, "ollama");
   await waitForHttp(browserProbe(), log, "browser", docker ? {} : { optional: true, timeout: 6_000 });
-  await waitForHttp(process.env.COMFYUI_URL || "http://comfyui:8188", log, "comfyui", { optional: true, ...(docker ? {} : { timeout: 4_000 }) });
+  await waitForHttp(
+    process.env.COMFYUI_URL || "http://comfyui:8188",
+    log, "comfyui",
+    { optional: true, timeout: comfyUiProbeTimeout(Boolean(docker)) }
+  );
   return true;
 }
 

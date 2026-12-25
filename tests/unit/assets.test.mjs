@@ -7,10 +7,15 @@ import crypto from "node:crypto";
 
 import { registerImageAsset, readAssetReference, verifyAssetContent } from "../../src/agents/assets.js";
 
+const PNG_BYTES = Buffer.concat([
+  Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+  Buffer.from("test-image-content"),
+]);
+
 function fixture() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "grok-assets-root-"));
   const registryDir = fs.mkdtempSync(path.join(os.tmpdir(), "grok-assets-index-"));
-  fs.writeFileSync(path.join(root, "generated.png"), Buffer.from("test-image-content"));
+  fs.writeFileSync(path.join(root, "generated.png"), PNG_BYTES);
   return { root, registryDir, cleanup: () => {
     fs.rmSync(root, { recursive: true, force: true });
     fs.rmSync(registryDir, { recursive: true, force: true });
@@ -28,9 +33,9 @@ test("image asset registration writes a content-addressed reference without leak
     });
     assert.equal(asset.asset_version, "asset-reference/1");
     assert.match(asset.asset_id, /^[0-9a-f-]{36}$/);
-    assert.equal(asset.sha256, crypto.createHash("sha256").update("test-image-content").digest("hex"));
+    assert.equal(asset.sha256, crypto.createHash("sha256").update(PNG_BYTES).digest("hex"));
     assert.equal(asset.media_type, "image/png");
-    assert.equal(asset.size_bytes, Buffer.byteLength("test-image-content"));
+    assert.equal(asset.size_bytes, PNG_BYTES.length);
     assert.equal(asset.owner, "image-agent");
     assert.equal(asset.job_id, "job-42");
     assert.equal(asset.storage_uri, `/api/assets/${asset.asset_id}/content`);
@@ -40,7 +45,7 @@ test("image asset registration writes a content-addressed reference without leak
     assert.deepEqual(lookup, asset);
     const verified = await verifyAssetContent(asset.asset_id, { registryDir: f.registryDir, assetRoot: f.root });
     assert.equal(verified.reference.asset_id, asset.asset_id);
-    assert.equal(fs.readFileSync(verified.filePath, "utf8"), "test-image-content");
+    assert.deepEqual(fs.readFileSync(verified.filePath), PNG_BYTES);
   } finally { f.cleanup(); }
 });
 
@@ -51,6 +56,8 @@ test("image asset registration refuses traversal, invalid subfolders and unsuppo
     await assert.rejects(registerImageAsset({ filename: "generated.png", subfolder: "../private", assetRoot: f.root, registryDir: f.registryDir }), /unsafe path component/);
     fs.writeFileSync(path.join(f.root, "payload.txt"), "not an image");
     await assert.rejects(registerImageAsset({ filename: "payload.txt", assetRoot: f.root, registryDir: f.registryDir }), /unsupported image media type/);
+    fs.writeFileSync(path.join(f.root, "wrong.jpg"), PNG_BYTES);
+    await assert.rejects(registerImageAsset({ filename: "wrong.jpg", assetRoot: f.root, registryDir: f.registryDir }), /do not match/);
     assert.equal(fs.readdirSync(f.registryDir).length, 0);
   } finally { f.cleanup(); }
 });

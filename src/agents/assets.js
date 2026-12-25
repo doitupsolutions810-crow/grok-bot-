@@ -231,8 +231,8 @@ function validAssetRecord(record, assetId) {
   if (record.asset_version !== "asset-reference/1" || record.asset_id !== assetId) return false;
   if (!/^[a-f0-9]{64}$/.test(record.sha256 || "")) return false;
   if (![...MIME.values()].some(media => media.mime === record.media_type)) return false;
-  if (!Number.isSafeInteger(record.size_bytes) || record.size_bytes < 1 || record.size_bytes > maxAssetBytes()) return false;
-  if (record.storage_uri !== `/api/assets/${assetId}/content` || record.storage_uri.length > 2048) return false;
+  if (!Number.isSafeInteger(record.size_bytes) || record.size_bytes < 0 || record.size_bytes > maxAssetBytes()) return false;
+  if (typeof record.storage_uri !== "string" || record.storage_uri.length < 1 || record.storage_uri.length > 2048) return false;
   if (!validRfc3339DateTime(record.created_at)) return false;
   if (typeof record.owner !== "string" || !record.owner.trim() || record.owner.length > 128) return false;
   if (record.job_id !== null && record.job_id !== undefined &&

@@ -48,6 +48,20 @@ function safeProvenance(value = {}) {
   return out;
 }
 
+function hasImageSignature(file, mime) {
+  const fd = fs.openSync(file, "r");
+  try {
+    const header = Buffer.alloc(16);
+    const count = fs.readSync(fd, header, 0, header.length, 0);
+    const bytes = header.subarray(0, count);
+    if (mime === "image/png") return bytes.length >= 8 && bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+    if (mime === "image/jpeg") return bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+    if (mime === "image/gif") return bytes.length >= 6 && ["GIF87a", "GIF89a"].includes(bytes.subarray(0, 6).toString("ascii"));
+    if (mime === "image/webp") return bytes.length >= 12 && bytes.subarray(0, 4).toString("ascii") === "RIFF" && bytes.subarray(8, 12).toString("ascii") === "WEBP";
+    return false;
+  } finally { fs.closeSync(fd); }
+}
+
 function locateImage({ filename, subfolder = "", assetRoot }) {
   if (typeof filename !== "string" || !filename || filename.length > 255 ||
       filename === "." || filename === ".." || /[\\/\0]/.test(filename))
@@ -76,7 +90,9 @@ function locateImage({ filename, subfolder = "", assetRoot }) {
     throw new Error("asset must be a regular single-link file");
   if (st.size < 1 || st.size > maxAssetBytes())
     throw new Error(`asset size must be between 1 and ${maxAssetBytes()} bytes`);
-  return { root, target, size: st.size, mime };
+  if (!hasImageSignature(target, mime))
+    throw new Error("asset bytes do not match the declared image media type");
+  return { root, target, size: st.size, mime, dev: st.dev, ino: st.ino, mtimeMs: st.mtimeMs };
 }
 
 async function sha256File(file) {
@@ -111,6 +127,11 @@ export async function registerImageAsset({
   }
   const located = locateImage({ filename, subfolder, assetRoot });
   const digest = await sha256File(located.target);
+  const after = fs.lstatSync(located.target);
+  if (after.isSymbolicLink() || !after.isFile() || after.nlink !== 1 ||
+      after.dev !== located.dev || after.ino !== located.ino ||
+      after.size !== located.size || after.mtimeMs !== located.mtimeMs)
+    throw new Error("asset changed while its digest was being computed");
   const assetId = crypto.randomUUID();
   const reference = {
     asset_version: "asset-reference/1",
@@ -173,6 +194,7 @@ export async function verifyAssetContent(assetId, { registryDir, assetRoot } = {
     const fileStat = fs.lstatSync(target);
     if (fileStat.isSymbolicLink() || !fileStat.isFile() || fileStat.nlink !== 1 ||
         fileStat.size !== record.size_bytes || fileStat.size > maxAssetBytes()) return null;
+    if (!hasImageSignature(real, record.media_type)) return null;
     if (await sha256File(real) !== record.sha256) return null;
     return { reference: publicReference(record), filePath: real };
   } catch {

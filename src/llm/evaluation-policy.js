@@ -28,7 +28,9 @@ export function rankModelsByEvaluation(models, evaluation, {
         row.available !== true || row.provider !== provider ||
         typeof row.score !== "number" || !Number.isFinite(row.score) ||
         row.score < 0 || row.score > 100) continue;
-    scores.set(row.model, row.score);
+    // Keep the first validated result for a model; a duplicate later row cannot
+    // silently replace a scored result in a promoted evaluation.
+    if (!scores.has(row.model)) scores.set(row.model, row.score);
   }
   return original
     .map((model, index) => ({ model, index, score: scores.get(model) }))

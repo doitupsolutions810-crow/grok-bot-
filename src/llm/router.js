@@ -1,4 +1,5 @@
 import OpenAI from "openai";
+import { loadEvaluationRankedModels } from "./evaluation-policy.js";
 
 const PARSED = String(process.env.MODEL_CHAIN || "").split(",").map(s => s.trim()).filter(Boolean);
 // MODEL_CHAIN=" , " used to leave an empty chain and chatRoute threw `undefined`
@@ -48,8 +49,11 @@ function client(model) {
 // stream for piping.
 export async function chatRoute(messages, tools = [], { mode = "chat", stream = false, model: preferred = "" } = {}) {
   const base = mode === "chat" ? CHAIN.slice().reverse() : CHAIN.slice(); // chat = fast-first; heavy = big-first
-  // An agent's own model goes first; the chain stays as fallback. De-duplicated.
-  const all = [...new Set([preferred, ...base].filter(Boolean))];
+  // Benchmark ranking is opt-in and only reads a validated, manually promoted,
+  // recent model-evaluation/1 file. No evaluation or a disabled policy preserves CHAIN.
+  const evaluated = loadEvaluationRankedModels(base);
+  // An agent's own model goes first; the evaluated chain stays as fallback. De-duplicated.
+  const all = [...new Set([preferred, ...evaluated].filter(Boolean))];
   const order = all.filter(m => !isMissing(m));
   if (!order.length) order.push(...all);   // everything marked missing: try again rather than fail blind
   let lastErr, realErr;

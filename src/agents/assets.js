@@ -245,6 +245,36 @@ export function readAssetReference(assetId, { registryDir } = {}) {
   }
 }
 
+function readBoundedAsset(file, expectedSize, maxBytes) {
+  let fd;
+  try {
+    fd = fs.openSync(file, "r");
+    const before = fs.fstatSync(fd);
+    if (!before.isFile() || before.nlink !== 1 ||
+        before.size !== expectedSize || before.size < 1 || before.size > maxBytes) return null;
+    const content = Buffer.allocUnsafe(expectedSize);
+    let offset = 0;
+    while (offset < expectedSize) {
+      const count = fs.readSync(fd, content, offset, expectedSize - offset, offset);
+      if (count <= 0) return null;
+      offset += count;
+    }
+    const extra = Buffer.alloc(1);
+    if (fs.readSync(fd, extra, 0, 1, expectedSize) !== 0) return null;
+    const after = fs.fstatSync(fd);
+    if (!after.isFile() || after.nlink !== 1 ||
+        after.dev !== before.dev || after.ino !== before.ino ||
+        after.size !== before.size || after.mtimeMs !== before.mtimeMs) return null;
+    return { content, stat: before };
+  } catch {
+    return null;
+  } finally {
+    if (fd !== undefined) {
+      try { fs.closeSync(fd); } catch {}
+    }
+  }
+}
+
 export async function verifyAssetContent(assetId, { registryDir, assetRoot } = {}) {
   if (!validUuid(assetId)) return null;
   let record;
@@ -263,16 +293,18 @@ export async function verifyAssetContent(assetId, { registryDir, assetRoot } = {
     const fileStat = fs.lstatSync(target);
     if (fileStat.isSymbolicLink() || !fileStat.isFile() || fileStat.nlink !== 1 ||
         fileStat.size !== record.size_bytes || fileStat.size > maxAssetBytes()) return null;
-    // Read once, hash the exact bounded bytes that the HTTP route will return.
-    const content = fs.readFileSync(real);
-    if (content.length !== record.size_bytes ||
-        !hasMediaSignatureBytes(content.subarray(0, 16), record.media_type)) return null;
+    // Read exactly the recorded size from one open descriptor. A concurrent
+    // growth cannot force an unbounded allocation or change the bytes served.
+    const read = readBoundedAsset(real, record.size_bytes, maxAssetBytes());
+    if (!read) return null;
+    const content = read.content;
+    if (!hasMediaSignatureBytes(content.subarray(0, 16), record.media_type)) return null;
     const digest = crypto.createHash("sha256").update(content).digest("hex");
     if (digest !== record.sha256) return null;
     const after = fs.lstatSync(target);
     if (after.isSymbolicLink() || !after.isFile() || after.nlink !== 1 ||
-        after.dev !== fileStat.dev || after.ino !== fileStat.ino ||
-        after.size !== fileStat.size || after.mtimeMs !== fileStat.mtimeMs) return null;
+        after.dev !== read.stat.dev || after.ino !== read.stat.ino ||
+        after.size !== read.stat.size || after.mtimeMs !== read.stat.mtimeMs) return null;
     return { reference: publicReference(record), content };
   } catch {
     return null;

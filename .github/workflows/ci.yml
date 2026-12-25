@@ -25,6 +25,18 @@ jobs:
       - name: Offline edge-case suite
         run: npm install --no-audit --no-fund && npm test
 
+  model-evaluation-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Validate evaluation record contract
+        run: |
+          python3 -m unittest discover -s tests -p 'test_model_eval_contract.py'
+          python3 -m py_compile tools/model_eval_contract.py tools/validate_model_eval.py
+
   live:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04    # pinned: ubuntu-latest migrated to Ubuntu 26 on 2026-10-19 (actions/runner-images#14748)

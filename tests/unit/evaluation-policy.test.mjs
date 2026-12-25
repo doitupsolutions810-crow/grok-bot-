@@ -39,7 +39,9 @@ test("evaluation ranking rejects a different provider or protocol", () => {
 test("evaluation ranking rejects stale, future-dated and malformed records", () => {
   const input = ["small:3b", "large:14b"];
   const now = Date.now();
-  assert.deepEqual(rankModelsByEvaluation(input, evaluation(), { now, maxAgeMs: 1 }), input);
+  assert.deepEqual(rankModelsByEvaluation(input, evaluation({
+    created_at: new Date(now - 60_000).toISOString(),
+  }), { now, maxAgeMs: 1 }), input);
   assert.deepEqual(rankModelsByEvaluation(input, evaluation({
     created_at: new Date(now + 10 * 60_000).toISOString(),
   }), { now }), input);

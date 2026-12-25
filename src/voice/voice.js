@@ -84,7 +84,7 @@ function pcmWavHeader(dataBytes, sampleRate) {
 }
 
 export async function speak(text, voice = "en_US-lessac-medium") {
-  if (typeof voice !== "string" || !/^[\\w-]{1,64}$/.test(voice)) return { ok: false, error: "bad voice name" };
+  if (typeof voice !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(voice)) return { ok: false, error: "bad voice name" };
   if (typeof text !== "string" || !text.trim()) return { ok: false, error: "text required" };
   if (text.length > 20_000) return { ok: false, error: "text is longer than 20000 characters" };
 

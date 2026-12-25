@@ -197,10 +197,18 @@ test("asset metadata is checked against the shared asset-reference v1 contract",
     assert.equal(original.sensitivity, "private");
     assert.deepEqual(readAssetReference(asset.asset_id, { registryDir: f.registryDir }), asset);
 
+    const offsetTimestamp = { ...original, created_at: "2026-12-25T05:00:00.125+05:30" };
+    fs.writeFileSync(recordPath, JSON.stringify(offsetTimestamp), { mode: 0o600 });
+    assert.ok(readAssetReference(asset.asset_id, { registryDir: f.registryDir }));
+
     for (const [key, value] of [
       ["sha256", "not-a-digest"],
       ["media_type", "application/octet-stream"],
       ["sensitivity", "unknown"],
+      ["created_at", "December 25, 2026"],
+      ["created_at", "2026-12-25 05:00:00Z"],
+      ["created_at", "2026-02-30T05:00:00Z"],
+      ["created_at", "2026-12-25T05:00:00+0000"],
       ["unexpected", "field"],
     ]) {
       fs.writeFileSync(recordPath, JSON.stringify({ ...original, [key]: value }), { mode: 0o600 });

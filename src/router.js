@@ -27,7 +27,10 @@ import {
 } from "./observability/traces.js";
 import { transcribe, speak } from "./voice/voice.js";
 import { visionTool } from "./tools/vision.js";
-import { readAssetReference, verifyAssetContent } from "./agents/assets.js";
+import {
+  registerImageAsset, registerAudioAsset, registerVideoAsset,
+  readAssetReference, verifyAssetContent
+} from "./agents/assets.js";
 
 // RAG reads project files by default (RAG_ROOTS); secrets need the explicit opt-in below
 export const RAG_ROOTS = (process.env.RAG_ROOTS || "/workspace,/app/docs").split(",").map(x => x.trim()).filter(Boolean);
@@ -432,6 +435,34 @@ export function makeRouter({ tools, docker }) {
     }
     res.status(201).json({ ok: true, tool: `skill.${name}` });
   });
+  // Register files already written into the configured output volume. The binary
+  // file remains local; this route accepts metadata only and never accepts an arbitrary path.
+  r.post("/assets/register", async (req, res) => {
+    const body = req.body || {};
+    if (typeof body.filename !== "string" || !body.filename.trim())
+      return res.status(400).json({ error: "filename is required" });
+    const register = {
+      image: registerImageAsset,
+      audio: registerAudioAsset,
+      video: registerVideoAsset,
+    }[body.kind];
+    if (!register) return res.status(400).json({ error: "kind must be image, audio, or video" });
+    try {
+      const asset = await register({
+        filename: body.filename,
+        subfolder: body.subfolder || "",
+        owner: "local-api",
+        jobId: body.jobId ?? null,
+        agentId: body.agentId ?? null,
+        sensitivity: body.sensitivity || "private",
+        provenance: body.provenance || {},
+      });
+      return res.status(201).json({ asset });
+    } catch (error) {
+      return res.status(400).json({ error: String(error?.message || error).slice(0, 400) });
+    }
+  });
+
   // Content-addressed assets: metadata and binary reads remain under the /api auth middleware.
   r.get("/assets/:assetId", (req, res) => {
     const asset = readAssetReference(req.params.assetId);

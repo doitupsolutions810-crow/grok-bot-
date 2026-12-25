@@ -9,11 +9,20 @@ import path from "node:path";
 import { dataDir } from "../paths.js";
 
 const MIME = new Map([
-  [".png", "image/png"],
-  [".jpg", "image/jpeg"],
-  [".jpeg", "image/jpeg"],
-  [".webp", "image/webp"],
-  [".gif", "image/gif"],
+  [".png", { mime: "image/png", kind: "image" }],
+  [".jpg", { mime: "image/jpeg", kind: "image" }],
+  [".jpeg", { mime: "image/jpeg", kind: "image" }],
+  [".webp", { mime: "image/webp", kind: "image" }],
+  [".gif", { mime: "image/gif", kind: "image" }],
+  [".wav", { mime: "audio/wav", kind: "audio" }],
+  [".mp3", { mime: "audio/mpeg", kind: "audio" }],
+  [".ogg", { mime: "audio/ogg", kind: "audio" }],
+  [".flac", { mime: "audio/flac", kind: "audio" }],
+  [".m4a", { mime: "audio/mp4", kind: "audio" }],
+  [".mp4", { mime: "video/mp4", kind: "video" }],
+  [".mov", { mime: "video/quicktime", kind: "video" }],
+  [".webm", { mime: "video/webm", kind: "video" }],
+  [".mkv", { mime: "video/x-matroska", kind: "video" }],
 ]);
 const SENSITIVITY = new Set(["public", "internal", "private", "restricted"]);
 const SECRET_KEY = /(password|secret|token|credential|api[_-]?key|private[_-]?key)/i;
@@ -48,7 +57,7 @@ function safeProvenance(value = {}) {
   return out;
 }
 
-function hasImageSignature(file, mime) {
+function hasMediaSignature(file, mime) {
   const fd = fs.openSync(file, "r");
   try {
     const header = Buffer.alloc(16);
@@ -58,11 +67,21 @@ function hasImageSignature(file, mime) {
     if (mime === "image/jpeg") return bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
     if (mime === "image/gif") return bytes.length >= 6 && ["GIF87a", "GIF89a"].includes(bytes.subarray(0, 6).toString("ascii"));
     if (mime === "image/webp") return bytes.length >= 12 && bytes.subarray(0, 4).toString("ascii") === "RIFF" && bytes.subarray(8, 12).toString("ascii") === "WEBP";
+    if (mime === "audio/wav") return bytes.length >= 12 && bytes.subarray(0, 4).toString("ascii") === "RIFF" && bytes.subarray(8, 12).toString("ascii") === "WAVE";
+    if (mime === "audio/mpeg") return bytes.length >= 3 &&
+      (bytes.subarray(0, 3).toString("ascii") === "ID3" ||
+       (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0));
+    if (mime === "audio/ogg") return bytes.length >= 4 && bytes.subarray(0, 4).toString("ascii") === "OggS";
+    if (mime === "audio/flac") return bytes.length >= 4 && bytes.subarray(0, 4).toString("ascii") === "fLaC";
+    if (mime === "audio/mp4" || mime === "video/mp4" || mime === "video/quicktime")
+      return bytes.length >= 12 && bytes.subarray(4, 8).toString("ascii") === "ftyp";
+    if (mime === "video/webm" || mime === "video/x-matroska")
+      return bytes.length >= 4 && bytes.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3]));
     return false;
   } finally { fs.closeSync(fd); }
 }
 
-function locateImage({ filename, subfolder = "", assetRoot }) {
+function locateMedia({ filename, subfolder = "", assetRoot, allowedKinds }) {
   if (typeof filename !== "string" || !filename || filename.length > 255 ||
       filename === "." || filename === ".." || /[\\/\0]/.test(filename))
     throw new Error("asset filename must be a plain file name");
@@ -71,8 +90,10 @@ function locateImage({ filename, subfolder = "", assetRoot }) {
   const folders = subfolder ? subfolder.split("/") : [];
   if (folders.some(part => !part || part === "." || part === ".." || part.length > 128))
     throw new Error("asset subfolder contains an unsafe path component");
-  const mime = MIME.get(path.extname(filename).toLowerCase());
-  if (!mime) throw new Error("unsupported image media type");
+  const media = MIME.get(path.extname(filename).toLowerCase());
+  if (!media) throw new Error("unsupported media type");
+  if (allowedKinds && !allowedKinds.includes(media.kind))
+    throw new Error(`asset must be of type ${allowedKinds.join(" or ")}`);
   const root = fs.realpathSync(assetRoot || process.env.OUTPUT_DIR || "/output");
   const target = path.resolve(root, ...folders, filename);
   const rel = path.relative(root, target);
@@ -90,9 +111,10 @@ function locateImage({ filename, subfolder = "", assetRoot }) {
     throw new Error("asset must be a regular single-link file");
   if (st.size < 1 || st.size > maxAssetBytes())
     throw new Error(`asset size must be between 1 and ${maxAssetBytes()} bytes`);
-  if (!hasImageSignature(target, mime))
-    throw new Error("asset bytes do not match the declared image media type");
-  return { root, target, size: st.size, mime, dev: st.dev, ino: st.ino, mtimeMs: st.mtimeMs };
+  if (!hasMediaSignature(target, media.mime))
+    throw new Error("asset bytes do not match the declared media type");
+  return { root, target, size: st.size, mime: media.mime, kind: media.kind,
+    dev: st.dev, ino: st.ino, mtimeMs: st.mtimeMs };
 }
 
 async function sha256File(file) {
@@ -114,9 +136,9 @@ function publicReference(record) {
   return reference;
 }
 
-export async function registerImageAsset({
+export async function registerMediaAsset({
   filename, subfolder = "", owner = "system", jobId = null, agentId = null,
-  sensitivity = "private", provenance = {}, assetRoot, registryDir,
+  sensitivity = "private", provenance = {}, assetRoot, registryDir, allowedKinds,
 } = {}) {
   if (typeof owner !== "string" || !owner.trim() || owner.length > 128)
     throw new Error("asset owner is required");
@@ -125,7 +147,7 @@ export async function registerImageAsset({
     if (value !== null && (typeof value !== "string" || !value.trim() || value.length > max))
       throw new Error(`asset ${name} is invalid`);
   }
-  const located = locateImage({ filename, subfolder, assetRoot });
+  const located = locateMedia({ filename, subfolder, assetRoot, allowedKinds });
   const digest = await sha256File(located.target);
   const after = fs.lstatSync(located.target);
   if (after.isSymbolicLink() || !after.isFile() || after.nlink !== 1 ||
@@ -161,6 +183,18 @@ export async function registerImageAsset({
   return reference;
 }
 
+export async function registerImageAsset(options = {}) {
+  return registerMediaAsset({ ...options, allowedKinds: ["image"] });
+}
+
+export async function registerAudioAsset(options = {}) {
+  return registerMediaAsset({ ...options, allowedKinds: ["audio"] });
+}
+
+export async function registerVideoAsset(options = {}) {
+  return registerMediaAsset({ ...options, allowedKinds: ["video"] });
+}
+
 export function readAssetReference(assetId, { registryDir } = {}) {
   if (!validUuid(assetId)) return null;
   let file;
@@ -194,7 +228,7 @@ export async function verifyAssetContent(assetId, { registryDir, assetRoot } = {
     const fileStat = fs.lstatSync(target);
     if (fileStat.isSymbolicLink() || !fileStat.isFile() || fileStat.nlink !== 1 ||
         fileStat.size !== record.size_bytes || fileStat.size > maxAssetBytes()) return null;
-    if (!hasImageSignature(real, record.media_type)) return null;
+    if (!hasMediaSignature(real, record.media_type)) return null;
     if (await sha256File(real) !== record.sha256) return null;
     return { reference: publicReference(record), filePath: real };
   } catch {

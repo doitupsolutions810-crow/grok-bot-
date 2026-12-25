@@ -97,6 +97,18 @@ On a GPU host, upgrade in one env line (`LLM_MODEL=qwen3.5:9b`): the Qwen family
 leads open-weight tool-calling benchmarks (BFCL v4 / TAU2-bench), so bigger Qwen
 models only get better at orchestration.
 
+
+### Evaluation-driven model order (opt-in)
+
+The model benchmark writes a versioned `model-evaluation/1` record. It does **not** change production routing automatically. After reviewing a benchmark artifact, validate and manually promote it:
+
+```bash
+python3 tools/validate_model_eval.py --path bench_results.json
+python3 tools/promote_model_eval.py --source bench_results.json
+```
+
+This writes `/app/data/model-evaluations/latest.json` by default (override with `DATA_DIR` or `--destination`). The normal router order remains unchanged unless the operator explicitly sets `MODEL_ROUTER_POLICY=benchmark-score`. In that mode only available Ollama models with a finite score from the matching suite/protocol and a recent evaluation move ahead in the fallback chain; unscored models remain as fallbacks. A preferred agent model still stays first. A missing, stale, malformed or incompatible record preserves the static chain.
+
 ## Full profile (the final product configuration)
 
 The maximal profile — every subsystem on, one file:

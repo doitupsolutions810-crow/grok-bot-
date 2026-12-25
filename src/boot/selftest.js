@@ -1,5 +1,16 @@
 import { LLM } from "../llm/provider.js";
 
+export async function runLLMProbe(llm = new LLM()) {
+  const r = await llm.chat(
+    [{ role: "user", content: "Reply with the single word: online" }],
+    { temperature: 0, maxTokens: 8, timeoutMs: 45_000, maxRetries: 0 }
+  );
+  if (!/online/i.test(r.content || "")) {
+    throw new Error(`unexpected reply: ${r.content}`);
+  }
+  return `model ${llm.model} answered correctly`;
+}
+
 export async function selftest({ tools, docker, log = console.log }) {
   const results = [];
   const check = async (name, fn) => {
@@ -7,12 +18,7 @@ export async function selftest({ tools, docker, log = console.log }) {
     catch (e) { results.push({ name, ok: false, error: e.message }); log(`[boot] FAIL ${name}: ${e.message}`); }
   };
 
-  await check("LLM: real inference round-trip", async () => {
-    const llm = new LLM();
-    const r = await llm.chat([{ role: "user", content: "Reply with the single word: online" }], { temperature: 0 });
-    if (!/online/i.test(r.content || "")) throw new Error(`unexpected reply: ${r.content}`);
-    return `model ${llm.model} answered correctly`;
-  });
+  await check("LLM: real inference round-trip", () => runLLMProbe());
 
   await check("Terminal: real docker exec in sandbox", async () => {
     const t = tools.find(t => t.name === "terminal");

@@ -226,3 +226,21 @@ test("asset registry rejects a tampered record that claims an oversized file", a
     assert.equal(await verifyAssetContent(asset.asset_id, { registryDir: f.registryDir, assetRoot: f.root }), null);
   } finally { f.cleanup(); }
 });
+
+
+test("asset references accept schema-optional provenance metadata", async () => {
+  const f = fixture();
+  try {
+    const asset = await registerImageAsset({
+      filename: "generated.png", owner: "optional-provenance",
+      assetRoot: f.root, registryDir: f.registryDir,
+    });
+    const recordPath = path.join(f.registryDir, `${asset.asset_id}.json`);
+    const record = JSON.parse(fs.readFileSync(recordPath, "utf8"));
+    delete record.provenance;
+    fs.writeFileSync(recordPath, JSON.stringify(record), { mode: 0o600 });
+    assert.equal(readAssetReference(asset.asset_id, { registryDir: f.registryDir }).asset_id, asset.asset_id);
+    const verified = await verifyAssetContent(asset.asset_id, { registryDir: f.registryDir, assetRoot: f.root });
+    assert.equal(verified.reference.asset_id, asset.asset_id);
+  } finally { f.cleanup(); }
+});

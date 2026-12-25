@@ -1,0 +1,181 @@
+"""Content-addressed metadata references for generated multimodal assets.
+
+Binary bytes stay in the configured output volume. Metadata is stored separately
+under DATA_DIR/assets, and public references expose only a protected API URI.
+"""
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { dataDir } from "../paths.js";
+
+const MIME = new Map([
+  [".png", "image/png"],
+  [".jpg", "image/jpeg"],
+  [".jpeg", "image/jpeg"],
+  [".webp", "image/webp"],
+  [".gif", "image/gif"],
+]);
+const SENSITIVITY = new Set(["public", "internal", "private", "restricted"]);
+const SECRET_KEY = /(password|secret|token|credential|api[_-]?key|private[_-]?key)/i;
+const DEFAULT_MAX_BYTES = 128 * 1024 * 1024;
+
+function maxAssetBytes() {
+  const value = Number(process.env.ASSET_MAX_BYTES || DEFAULT_MAX_BYTES);
+  return Number.isSafeInteger(value) && value > 0
+    ? Math.min(value, 1024 * 1024 * 1024)
+    : DEFAULT_MAX_BYTES;
+}
+
+function validUuid(value) {
+  if (typeof value !== "string") return false;
+  try { return crypto.randomUUID && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value); }
+  catch { return false; }
+}
+
+function safeProvenance(value = {}) {
+  if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).length > 32)
+    throw new Error("asset provenance must be an object with at most 32 fields");
+  const out = {};
+  for (const [key, item] of Object.entries(value)) {
+    if (!key || key.length > 64 || SECRET_KEY.test(key))
+      throw new Error("asset provenance contains an invalid or secret-like field name");
+    if (item !== null && !["string", "number", "boolean"].includes(typeof item))
+      throw new Error(`asset provenance.${key} must be a scalar`);
+    if (typeof item === "number" && !Number.isFinite(item))
+      throw new Error(`asset provenance.${key} must be finite`);
+    out[key] = item;
+  }
+  return out;
+}
+
+function locateImage({ filename, subfolder = "", assetRoot }) {
+  if (typeof filename !== "string" || !filename || filename.length > 255 ||
+      filename === "." || filename === ".." || /[\\/\0]/.test(filename))
+    throw new Error("asset filename must be a plain file name");
+  if (typeof subfolder !== "string" || subfolder.length > 512 || subfolder.includes("\\") || subfolder.includes("\0"))
+    throw new Error("asset subfolder is invalid");
+  const folders = subfolder ? subfolder.split("/") : [];
+  if (folders.some(part => !part || part === "." || part === ".." || part.length > 128))
+    throw new Error("asset subfolder contains an unsafe path component");
+  const mime = MIME.get(path.extname(filename).toLowerCase());
+  if (!mime) throw new Error("unsupported image media type");
+  const root = fs.realpathSync(assetRoot || process.env.OUTPUT_DIR || "/output");
+  const target = path.resolve(root, ...folders, filename);
+  const rel = path.relative(root, target);
+  if (!rel || rel.startsWith(".." + path.sep) || rel === ".." || path.isAbsolute(rel))
+    throw new Error("asset path escapes the configured output directory");
+  let cursor = root;
+  for (const part of folders) {
+    cursor = path.join(cursor, part);
+    const st = fs.lstatSync(cursor);
+    if (st.isSymbolicLink() || !st.isDirectory())
+      throw new Error("asset subfolder must contain only real directories");
+  }
+  const st = fs.lstatSync(target);
+  if (st.isSymbolicLink() || !st.isFile() || st.nlink !== 1)
+    throw new Error("asset must be a regular single-link file");
+  if (st.size < 1 || st.size > maxAssetBytes())
+    throw new Error(`asset size must be between 1 and ${maxAssetBytes()} bytes`);
+  return { root, target, size: st.size, mime };
+}
+
+async function sha256File(file) {
+  const hash = crypto.createHash("sha256");
+  for await (const chunk of fs.createReadStream(file)) hash.update(chunk);
+  return hash.digest("hex");
+}
+
+function registryRoot(registryDir) {
+  const dir = registryDir || path.join(dataDir(), "assets");
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const st = fs.lstatSync(dir);
+  if (st.isSymbolicLink() || !st.isDirectory()) throw new Error("asset registry must be a real directory");
+  return fs.realpathSync(dir);
+}
+
+function publicReference(record) {
+  const { storage_path, ...reference } = record;
+  return reference;
+}
+
+export async function registerImageAsset({
+  filename, subfolder = "", owner = "system", jobId = null, agentId = null,
+  sensitivity = "private", provenance = {}, assetRoot, registryDir,
+} = {}) {
+  if (typeof owner !== "string" || !owner.trim() || owner.length > 128)
+    throw new Error("asset owner is required");
+  if (!SENSITIVITY.has(sensitivity)) throw new Error("asset sensitivity is invalid");
+  for (const [name, value, max] of [["jobId", jobId, 128], ["agentId", agentId, 80]]) {
+    if (value !== null && (typeof value !== "string" || !value.trim() || value.length > max))
+      throw new Error(`asset ${name} is invalid`);
+  }
+  const located = locateImage({ filename, subfolder, assetRoot });
+  const digest = await sha256File(located.target);
+  const assetId = crypto.randomUUID();
+  const reference = {
+    asset_version: "asset-reference/1",
+    asset_id: assetId,
+    sha256: digest,
+    media_type: located.mime,
+    size_bytes: located.size,
+    storage_uri: `/api/assets/${assetId}/content`,
+    created_at: new Date().toISOString(),
+    owner: owner.trim(),
+    job_id: jobId,
+    agent_id: agentId,
+    sensitivity,
+    provenance: safeProvenance(provenance),
+  };
+  const record = { ...reference, storage_path: located.target };
+  const dir = registryRoot(registryDir);
+  const destination = path.join(dir, `${assetId}.json`);
+  const temporary = path.join(dir, `.${assetId}.${crypto.randomUUID()}.tmp`);
+  try {
+    fs.writeFileSync(temporary, JSON.stringify(record), { flag: "wx", mode: 0o600 });
+    fs.renameSync(temporary, destination);
+  } catch (error) {
+    try { fs.rmSync(temporary, { force: true }); } catch {}
+    throw error;
+  }
+  return reference;
+}
+
+export function readAssetReference(assetId, { registryDir } = {}) {
+  if (!validUuid(assetId)) return null;
+  let file;
+  try {
+    file = path.join(registryRoot(registryDir), `${assetId}.json`);
+    const st = fs.lstatSync(file);
+    if (st.isSymbolicLink() || !st.isFile() || st.nlink !== 1) return null;
+    const record = JSON.parse(fs.readFileSync(file, "utf8"));
+    if (record.asset_version !== "asset-reference/1" || record.asset_id !== assetId) return null;
+    return publicReference(record);
+  } catch {
+    return null;
+  }
+}
+
+export async function verifyAssetContent(assetId, { registryDir, assetRoot } = {}) {
+  if (!validUuid(assetId)) return null;
+  let record;
+  try {
+    const file = path.join(registryRoot(registryDir), `${assetId}.json`);
+    const st = fs.lstatSync(file);
+    if (st.isSymbolicLink() || !st.isFile() || st.nlink !== 1) return null;
+    record = JSON.parse(fs.readFileSync(file, "utf8"));
+    if (record.asset_version !== "asset-reference/1" || record.asset_id !== assetId) return null;
+    const root = fs.realpathSync(assetRoot || process.env.OUTPUT_DIR || "/output");
+    const target = record.storage_path;
+    if (typeof target !== "string" || !path.isAbsolute(target)) return null;
+    const real = fs.realpathSync(target);
+    const rel = path.relative(root, real);
+    if (!rel || rel.startsWith(".." + path.sep) || rel === ".." || path.isAbsolute(rel)) return null;
+    const fileStat = fs.lstatSync(target);
+    if (fileStat.isSymbolicLink() || !fileStat.isFile() || fileStat.nlink !== 1 ||
+        fileStat.size !== record.size_bytes || fileStat.size > maxAssetBytes()) return null;
+    if (await sha256File(real) !== record.sha256) return null;
+    return { reference: publicReference(record), filePath: real };
+  } catch {
+    return null;
+  }
+}

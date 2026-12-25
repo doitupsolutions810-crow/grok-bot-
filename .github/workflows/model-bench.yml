@@ -43,6 +43,11 @@ jobs:
             --out bench_results.json \
             ${BENCH_MODELS:+--models "$BENCH_MODELS"}
 
+      - name: Validate model evaluation contract
+        run: |
+          python3 -m unittest discover -s tests -p 'test_model_eval_contract.py'
+          python3 tools/validate_model_eval.py --path bench_results.json
+
       - name: Results into the job summary
         if: always()
         run: |

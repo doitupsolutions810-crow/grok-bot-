@@ -1,5 +1,6 @@
 import { hasModel } from "./models.js";
 import Docker from "dockerode";
+import { ragEmbeddingTimeoutMs } from "../rag/timeout.js";
 
 const REQUIRED_IMAGES = [
   "ollama/ollama:latest",
@@ -30,6 +31,21 @@ export function comfyUiProbeTimeout(dockerAvailable, raw = process.env.COMFYUI_R
   return dockerAvailable ? 10_000 : 4_000;
 }
 
+export async function warmEmbedding(ollama, model = process.env.EMBED_MODEL || "nomic-embed-text", log = console.log, fetchImpl = fetch) {
+  const response = await fetchImpl(`${ollama}/api/embeddings`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ model, prompt: "Grok Bot startup embedding readiness check." }),
+    signal: AbortSignal.timeout(ragEmbeddingTimeoutMs())
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok || !Array.isArray(payload.embedding) || payload.embedding.length === 0) {
+    throw new Error(`embedding model ${model} did not become ready: ${payload.error || `HTTP ${response.status}`}`);
+  }
+  log(`[boot] embedding model ready: ${model} (${payload.embedding.length} dimensions)`);
+  return payload.embedding.length;
+}
+
 export async function preinstall(docker, { log = console.log } = {}) {
   // 1. Pull required images — SKIP any image already present locally, so a
   //    flaky registry round-trip can never block a boot that has what it needs.
@@ -47,6 +63,10 @@ export async function preinstall(docker, { log = console.log } = {}) {
   //    needs its Chromium up before the browser self-test runs, or the boot
   //    would race a cold container.
   await waitForHttp(`${ollama}/api/tags`, log, "ollama");
+  // Model presence is not readiness: on a cold CPU-only start, the embedding
+  // runner can take longer than the HTTP health probe to load its weights.
+  // Warm it with a real vector before strict subsystem self-tests begin.
+  await warmEmbedding(ollama, process.env.EMBED_MODEL || "nomic-embed-text", log);
   await waitForHttp(browserProbe(), log, "browser", docker ? {} : { optional: true, timeout: 6_000 });
   await waitForHttp(
     process.env.COMFYUI_URL || "http://comfyui:8188",

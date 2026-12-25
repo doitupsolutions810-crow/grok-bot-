@@ -1939,6 +1939,62 @@ test("runtime: the nudge fires once, then the agent's real call runs (stub model
   srv.close();
 });
 
+test("runtime: repeated narrated tool plans fail closed instead of being reported as executed", async () => {
+  const replies = [
+    { role: "assistant", content: "Next I will invoke the mcp.remote tool to list its servers." },
+    { role: "assistant", content: "I will call the mcp.remote tool now and inspect the result." },
+    { role: "assistant", content: "Next I will invoke the mcp.remote tool to continue." },
+  ];
+  const seen = [];
+  const srv = http.createServer((req, res) => { let b = ""; req.on("data", d => b += d); req.on("end", () => {
+    seen.push(JSON.parse(b).messages.at(-1));
+    const msg = replies.shift() || { role: "assistant", content: "unexpected" };
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ id: "x", object: "chat.completion", created: 0, model: "m",
+      choices: [{ index: 0, finish_reason: "stop", message: msg }] }));
+  }); });
+  await new Promise(r => srv.listen(0, r)); srv.unref();
+  const saved = { u: process.env.OLLAMA_URL, c: process.env.MODEL_CHAIN };
+  process.env.OLLAMA_URL = "http://127.0.0.1:" + srv.address().port;
+  process.env.MODEL_CHAIN = "nudge-guard:1b";
+  const RT = await import("../../src/agents/runtime.js?nudge-guard=" + Date.now());
+  const L = await import("../../src/agents/lattice.js");
+  const runId = "nudge-guard-" + Date.now();
+  let ran = 0;
+  const tools = [{
+    name: "mcp.remote", description: "remote MCP server tools",
+    parameters: { type: "object", properties: {} },
+    run: async () => { ran++; return { ok: true }; },
+  }, {
+    name: "terminal", description: "run a local shell command",
+    parameters: { type: "object", properties: { command: { type: "string" } } },
+    run: async () => ({ ok: true }),
+  }];
+  const out = await RT.runAgent(
+    { id: "nudge-guard", tools: ["*"], systemPrompt: "x", model: "nudge-guard-" + Date.now() + ":1b" },
+    "Inspect the available MCP server tools.", tools, { runId, maxSteps: 6 },
+  );
+  assert.equal(ran, 0, "no structured tool call was issued");
+  assert.equal(out, "I did not execute mcp.remote. I cannot report a result for that action because no tool call was made.");
+  assert.match(String(seen[1].content), /did not call it/);
+  assert.match(String(seen[2].content), /previous message was not an execution/);
+  assert.equal(seen.filter(m => /did not call it|previous message was not an execution/.test(String(m.content))).length, 2);
+  assert.ok(L.events({ kind: "error", runId }).some(e => /unexecuted tool plan/.test(e.text)));
+
+  // Even a one-step budget cannot turn a narrated future action into a claimed result.
+  replies.push({ role: "assistant", content: "I will invoke the mcp.remote tool now." });
+  const finalStepRunId = runId + "-last-step";
+  const finalStep = await RT.runAgent(
+    { id: "nudge-guard-last-step", tools: ["*"], systemPrompt: "x", model: "nudge-guard-last-step:1b" },
+    "Inspect the available MCP server tools.", tools, { runId: finalStepRunId, maxSteps: 1 },
+  );
+  assert.equal(finalStep, "I did not execute mcp.remote. I cannot report a result for that action because no tool call was made.");
+  assert.ok(L.events({ kind: "error", runId: finalStepRunId }).some(e => /unexecuted tool plan/.test(e.text)));
+  process.env.OLLAMA_URL = saved.u ?? ""; if (!saved.u) delete process.env.OLLAMA_URL;
+  if (saved.c === undefined) delete process.env.MODEL_CHAIN; else process.env.MODEL_CHAIN = saved.c;
+  srv.close();
+});
+
 // ================= round 30: council turns that script the rest of the meeting (seen live 03:43 EST) =================
 test("council: an agent's turn stops where it starts writing lines for other speakers", async () => {
   const D = await import("../../src/agents/dialogue.js");

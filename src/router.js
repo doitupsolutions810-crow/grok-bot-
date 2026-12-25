@@ -27,6 +27,7 @@ import {
 } from "./observability/traces.js";
 import { transcribe, speak } from "./voice/voice.js";
 import { visionTool } from "./tools/vision.js";
+import { readAssetReference, verifyAssetContent } from "./agents/assets.js";
 
 // RAG reads project files by default (RAG_ROOTS); secrets need the explicit opt-in below
 export const RAG_ROOTS = (process.env.RAG_ROOTS || "/workspace,/app/docs").split(",").map(x => x.trim()).filter(Boolean);
@@ -431,6 +432,21 @@ export function makeRouter({ tools, docker }) {
     }
     res.status(201).json({ ok: true, tool: `skill.${name}` });
   });
+  // Content-addressed assets: metadata and binary reads remain under the /api auth middleware.
+  r.get("/assets/:assetId", (req, res) => {
+    const asset = readAssetReference(req.params.assetId);
+    if (!asset) return res.status(404).json({ error: "no such asset" });
+    res.json(asset);
+  });
+  r.get("/assets/:assetId/content", async (req, res) => {
+    const verified = await verifyAssetContent(req.params.assetId);
+    if (!verified) return res.status(404).json({ error: "asset unavailable or integrity check failed" });
+    res.type(verified.reference.media_type);
+    res.sendFile(verified.filePath, error => {
+      if (error && !res.headersSent) res.status(404).json({ error: "asset content unavailable" });
+    });
+  });
+
   r.get("/images/:file", (req, res) => {
     const file = String(req.params.file);
     if (!/^[\w.-]+\.png$/.test(file) || file.includes("..")) return res.status(400).json({ error: "bad file name" });

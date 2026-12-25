@@ -17,19 +17,20 @@ export function makeLLM() {
 }
 
 export class LLM {
-  constructor() {
+  constructor({ client = null } = {}) {
     const cfg = makeLLM();
-    this.client = new OpenAI({ baseURL: cfg.baseURL, apiKey: cfg.apiKey });
+    this.client = client || new OpenAI({ baseURL: cfg.baseURL, apiKey: cfg.apiKey });
     this.model = cfg.model;
   }
 
-  async chat(messages, { tools = [], temperature = 0.4 } = {}) {
+  async chat(messages, { tools = [], temperature = 0.4, maxTokens, timeoutMs, maxRetries } = {}) {
     const params = {
       model: this.model,
       messages,
       temperature,
       stream: false
     };
+    if (Number.isFinite(maxTokens) && maxTokens > 0) params.max_tokens = Math.floor(maxTokens);
     if (tools.length) params.tools = tools.map(t => ({
       type: "function",
       function: {
@@ -38,7 +39,13 @@ export class LLM {
         parameters: t.parameters
       }
     }));
-    const res = await this.client.chat.completions.create(params);
+    const requestOptions = {};
+    if (Number.isFinite(timeoutMs) && timeoutMs > 0) requestOptions.timeout = Math.floor(timeoutMs);
+    if (Number.isInteger(maxRetries) && maxRetries >= 0) requestOptions.maxRetries = maxRetries;
+    const res = await this.client.chat.completions.create(
+      params,
+      Object.keys(requestOptions).length ? requestOptions : undefined
+    );
     return res.choices[0].message;
   }
 }

@@ -219,9 +219,10 @@ function validAssetRecord(record, assetId) {
   if (record.agent_id !== null && record.agent_id !== undefined &&
       (typeof record.agent_id !== "string" || !record.agent_id.trim() || record.agent_id.length > 80)) return false;
   if (!SENSITIVITY.has(record.sensitivity)) return false;
-  if (!record.provenance || typeof record.provenance !== "object" ||
-      Array.isArray(record.provenance) || Object.keys(record.provenance).length > 32) return false;
-  for (const [key, value] of Object.entries(record.provenance)) {
+  if (record.provenance !== undefined &&
+      (!record.provenance || typeof record.provenance !== "object" ||
+       Array.isArray(record.provenance) || Object.keys(record.provenance).length > 32)) return false;
+  for (const [key, value] of Object.entries(record.provenance || {})) {
     if (!key || key.length > 64 || SECRET_KEY.test(key)) return false;
     if (value !== null && !["string", "number", "boolean"].includes(typeof value)) return false;
     if (typeof value === "number" && !Number.isFinite(value)) return false;

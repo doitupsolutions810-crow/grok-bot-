@@ -15,6 +15,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
+import crypto from "node:crypto";
 import { execFile, spawn } from "node:child_process";
 import * as lattice from "./lattice.js";
 
@@ -70,6 +71,52 @@ const run = (cmd, args, opts) => new Promise(resolve => {
     resolve({ code: err ? (typeof err.code === "number" ? err.code : 1) : 0, killed: !!err?.killed, out: String(stdout || "") + String(stderr || "") }));
 });
 
+// Bind a passing proposal to the exact target-file state that was copied for testing.
+// lstat every path component: a symlinked parent must never redirect an apply outside ROOT.
+function snapshotTargets(files) {
+  const root = ROOT();
+  return files.map(({ path: rel }) => {
+    const parts = rel.split("/");
+    let cursor = root, parentState = "directory";
+    for (const part of parts.slice(0, -1)) {
+      cursor = path.join(cursor, part);
+      let st;
+      try { st = fs.lstatSync(cursor); }
+      catch (e) {
+        if (e.code === "ENOENT") { parentState = "missing"; break; }
+        throw e;
+      }
+      if (st.isSymbolicLink()) throw new Error(rel + ": symlinked parent is off-limits to proposals");
+      if (!st.isDirectory()) { parentState = "blocked"; break; }
+    }
+    if (parentState !== "directory") return { path: rel, sha256: null, parentState };
+    const abs = path.join(root, rel);
+    let st;
+    try { st = fs.lstatSync(abs); }
+    catch (e) {
+      if (e.code === "ENOENT") return { path: rel, sha256: null, parentState };
+      throw e;
+    }
+    if (st.isSymbolicLink() || !st.isFile()) throw new Error(rel + ": proposal targets must be regular files");
+    const sha256 = crypto.createHash("sha256").update(fs.readFileSync(abs)).digest("hex");
+    return { path: rel, sha256, parentState };
+  });
+}
+
+function assertProposalBase(p) {
+  if (!Array.isArray(p.baseFiles) || p.baseFiles.length !== p.files.length) {
+    throw new Error("proposal has no tested source snapshot; re-propose it to run the test gate again");
+  }
+  const current = snapshotTargets(p.files);
+  for (let i = 0; i < current.length; i++) {
+    const expected = p.baseFiles[i], actual = current[i];
+    if (!expected || expected.path !== actual.path ||
+        expected.sha256 !== actual.sha256 || expected.parentState !== actual.parentState) {
+      throw new Error(actual.path + ": source changed since it was tested; re-propose against the current workspace");
+    }
+  }
+}
+
 export function checkSyntax(source, inputType = "module") {
   return new Promise(resolve => {
     const c = spawn(process.execPath, [`--input-type=${inputType}`, "--check"], { stdio: ["pipe", "ignore", "pipe"] });
@@ -86,8 +133,19 @@ export function checkSyntax(source, inputType = "module") {
 // Apply the proposal to a throwaway copy of the harness and run the whole suite there.
 export async function testProposal(p) {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "harness-"));
+  let baseFiles;
   try {
+    try { baseFiles = snapshotTargets(p.files); }
+    catch (e) { return { ok: false, stage: "snapshot", output: e.message }; }
     copyTree(ROOT(), work);
+    // If a target changed while the test workspace was being prepared, do not
+    // record a passing result against an ambiguous mixed snapshot.
+    let copiedFrom;
+    try { copiedFrom = snapshotTargets(p.files); }
+    catch (e) { return { ok: false, stage: "snapshot", output: e.message }; }
+    if (JSON.stringify(baseFiles) !== JSON.stringify(copiedFrom)) {
+      return { ok: false, stage: "snapshot", output: "source changed while the test workspace was copied; propose again", baseFiles };
+    }
     try { fs.symlinkSync(path.join(ROOT(), "node_modules"), path.join(work, "node_modules"), "dir"); } catch {}
     for (const f of p.files) {
       fs.mkdirSync(path.dirname(path.join(work, f.path)), { recursive: true });
@@ -102,13 +160,13 @@ export async function testProposal(p) {
         : pkgType === "module" ? ["module"] : pkgType === "commonjs" ? ["commonjs"] : ["module", "commonjs"];
       let last = null;
       for (const t of types) { last = await checkSyntax(f.content, t); if (last.code === 0) break; }
-      if (last.code !== 0) return { ok: false, stage: "syntax", output: `${f.path}\n${last.out}`.slice(-4000) };
+      if (last.code !== 0) return { ok: false, stage: "syntax", output: `${f.path}\n${last.out}`.slice(-4000), baseFiles };
     }
     const [cmd, ...args] = (process.env.HARNESS_TEST_CMD || "npm test").split(/\s+/);
     const t = await run(cmd, args, { cwd: work, timeout: Number(process.env.HARNESS_TEST_TIMEOUT_MS) || 300_000,
       env: { ...process.env, DATA_DIR: fs.mkdtempSync(path.join(os.tmpdir(), "harness-data-")) } });
     const summary = (t.out.match(/^# (tests|pass|fail) \d+$/gm) || []).join(", ");
-    return { ok: t.code === 0, stage: t.killed ? "timeout" : "tests", summary, output: t.out.slice(-6000) };
+    return { ok: t.code === 0, stage: t.killed ? "timeout" : "tests", summary, output: t.out.slice(-6000), baseFiles };
   } finally {
     fs.rmSync(work, { recursive: true, force: true });
   }
@@ -117,6 +175,7 @@ export async function testProposal(p) {
 export function applyProposal(p, by = "owner") {
   if (p.status !== "passed") throw new Error("only a proposal that passed its tests can be applied (this one is " + p.status + ")");
   for (const f of p.files) safeRel(f.path, { write: true });          // re-check at apply time
+  assertProposalBase(p);  // a passing test is valid only for the exact source snapshot it examined
   const backup = path.join(STORE(), p.id, "backup");
   const attempted = [];
   const previousState = { status: p.status, appliedAt: p.appliedAt, appliedBy: p.appliedBy };
@@ -196,7 +255,7 @@ export async function propose({ agent = "agent", title, rationale = "", files, b
   let result;
   try { result = await queued(() => testProposal(p)); }
   catch (e) { result = { ok: false, stage: "lane", output: e.message }; }       // never leave a proposal stuck in "testing"
-  Object.assign(p, { status: result.ok ? "passed" : "failed", test: result, testedAt: new Date().toISOString() });
+  Object.assign(p, { baseFiles: result.baseFiles || null, status: result.ok ? "passed" : "failed", test: result, testedAt: new Date().toISOString() });
   saveProposal(p);
   lattice.record(result.ok ? "eureka" : "error", { agent: p.agent,
     text: result.ok ? `Harness proposal "${p.title}" passed the full suite (${result.summary || "ok"})` : `Harness proposal "${p.title}" failed at ${result.stage}` });

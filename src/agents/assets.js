@@ -1,8 +1,8 @@
-"""Content-addressed metadata references for generated multimodal assets.
-
-Binary bytes stay in the configured output volume. Metadata is stored separately
-under DATA_DIR/assets, and public references expose only a protected API URI.
-"""
+/** Content-addressed metadata references for generated multimodal assets.
+ *
+ * Binary bytes stay in the configured output volume. Metadata is stored separately
+ * under DATA_DIR/assets, and public references expose only a protected API URI.
+ */
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";

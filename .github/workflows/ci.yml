@@ -35,6 +35,11 @@ jobs:
       BOOT_STRICT: "true"
       API_TOKEN: ci-control-token-${{ github.run_id }}
       LATTICE_AUTONOMY: "false"     # growth cycles would compete with the tests for the runner's CPU
+      LATTICE_MISSION: >-
+        During this verification session, first perform one real read-only action:
+        invoke the terminal tool with the command uname -s and report the exact output.
+        Do not invent or search for MCP server URLs; no remote MCP service is configured.
+        After that action, identify one concrete improvement and report evidence.
     steps:
       - uses: actions/checkout@v4
 
@@ -144,8 +149,23 @@ jobs:
           curl -fsS -H "authorization: Bearer $API_TOKEN" "http://localhost:3000/api/lattice/events?limit=2000" -o lattice-all.json
           node -e '
             const h = require("./highlights.json").highlights, s = require("./session-final.json"), fs = require("fs");
+            const all = require("./lattice-all.json").events || [];
+            const ids = new Set(s.runIds || []);
+            const sessionEvents = all.filter(e => ids.has(e.runId));
+            const calls = sessionEvents.filter(e => e.kind === "tool_call" && e.agent && e.agent !== "human");
+            const results = sessionEvents.filter(e => e.kind === "tool_result" && e.agent && e.agent !== "human");
+            const successful = new Set(results.filter(e => e.data?.ok === true).map(e => `${e.agent}:${e.data.tool || e.text.split(":")[0]}`));
+            const successfulCalls = calls.filter(e => successful.has(`${e.agent}:${e.data?.tool || e.text}`));
+            const terminalSuccess = successfulCalls.some(e => (e.data?.tool || e.text) === "terminal");
+            console.log(`session evidence: cycles=${s.cycles}, calls=${calls.length}, results=${results.length}, successful_calls=${successfulCalls.length}, terminal_success=${terminalSuccess}`);
+            if (!s.cycles || !successfulCalls.length || !terminalSuccess) {
+              console.error("autonomous lattice session did not execute a successful terminal tool call");
+              process.exit(1);
+            }
             const esc = t => String(t).replace(/\s+/g, " ").replace(/%/g, "%25");
-            const md = [`## Lattice session: ${s.cycles} growth cycles in 10 minutes`, ...h.map(e => `**${e.agent}${e.to && e.to !== "*" ? " → " + e.to : ""}** (${e.kind}): ${e.text}`)];
+            const md = [`## Lattice session: ${s.cycles} growth cycles in 10 minutes`,
+              `Verified tool evidence: ${successfulCalls.length} successful tool call(s), including terminal.`,
+              ...h.map(e => `**${e.agent}${e.to && e.to !== "*" ? " → " + e.to : ""}** (${e.kind}): ${e.text}`)];
             fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md.join("\n\n") + "\n");
             for (const e of h.slice(0, 8)) console.log(`::notice title=session ${e.agent} ${e.kind}::${esc(e.text).slice(0, 900)}`);
             console.log(`session: ${s.cycles} cycles, ${h.length} highlights`);

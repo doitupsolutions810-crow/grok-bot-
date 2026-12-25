@@ -166,7 +166,7 @@ export async function runAgent(agent, userMessage, tools, opts = {}) {
   if (!resume) lattice.record("prompt", { agent: ctx.agent, runId: opts.runId, text: String(userMessage ?? ""),
     data: { system: String(agent.systemPrompt || "").slice(0, 300), tools: offered.map(t => t.name), granted: available.length } });
 
-  let nudged = false;
+  let nudgeCount = 0;
   for (let step = 0; step < maxSteps; step++) {
     let reply;
     try { reply = await chatRoute(messages, offered, { mode: agent.mode || "chat", model: agent.model || "" }); }
@@ -185,12 +185,23 @@ export async function runAgent(agent, userMessage, tools, opts = {}) {
         lattice.record("thought", { agent: ctx.agent, runId: opts.runId, text: `(tool call written as text, run as ${salvaged.function.name})` });
       } else {
         const named = narratedTools(reply.content, offered);
-        if (named.length && !nudged && step < maxSteps - 1) {
-          nudged = true;
+        if (named.length && step < maxSteps - 1 && nudgeCount < 2) {
+          nudgeCount++;
+          const correction = nudgeCount === 1
+            ? `You described using ${named.join(", ")} but did not call it. If you need it, call the tool now; otherwise give your final answer without describing tool calls.`
+            : `You have already described ${named.join(", ")} without invoking it. Your previous message was not an execution. Now either emit a structured function call to an available tool, or state plainly that you did not execute the action. Do not describe another future action.`;
           messages.push({ role: "assistant", content: String(reply.content) },
-            { role: "user", content: `You described using ${named.join(", ")} but did not call it. If you need it, call the tool now; otherwise give your final answer without describing tool calls.` });
-          lattice.record("thought", { agent: ctx.agent, runId: opts.runId, text: `(nudged: described ${named.join(", ")} without calling it)` });
+            { role: "user", content: correction });
+          lattice.record("thought", { agent: ctx.agent, runId: opts.runId,
+            text: `(nudged ${nudgeCount}/2: described ${named.join(", ")} without calling it)` });
           continue;
+        }
+        if (named.length) {
+          const answer = `I did not execute ${named.join(", ")}. I cannot report a result for that action because no tool call was made.`;
+          lattice.record("error", { agent: ctx.agent, runId: opts.runId,
+            text: "agent repeated an unexecuted tool plan after " + nudgeCount + " correction(s): " + named.join(", ") });
+          lattice.record("answer", { agent: ctx.agent, runId: opts.runId, text: answer });
+          return answer;
         }
       }
     }

@@ -199,6 +199,37 @@ export async function registerVideoAsset(options = {}) {
   return registerMediaAsset({ ...options, allowedKinds: ["video"] });
 }
 
+function validAssetRecord(record, assetId) {
+  if (!record || typeof record !== "object" || Array.isArray(record)) return false;
+  const allowed = new Set([
+    "asset_version", "asset_id", "sha256", "media_type", "size_bytes",
+    "storage_uri", "created_at", "owner", "job_id", "agent_id",
+    "sensitivity", "provenance", "storage_path",
+  ]);
+  if (Object.keys(record).some(key => !allowed.has(key))) return false;
+  if (record.asset_version !== "asset-reference/1" || record.asset_id !== assetId) return false;
+  if (!/^[a-f0-9]{64}$/.test(record.sha256 || "")) return false;
+  if (![...MIME.values()].some(media => media.mime === record.media_type)) return false;
+  if (!Number.isSafeInteger(record.size_bytes) || record.size_bytes < 1 || record.size_bytes > maxAssetBytes()) return false;
+  if (record.storage_uri !== `/api/assets/${assetId}/content` || record.storage_uri.length > 2048) return false;
+  if (typeof record.created_at !== "string" || !Number.isFinite(Date.parse(record.created_at))) return false;
+  if (typeof record.owner !== "string" || !record.owner.trim() || record.owner.length > 128) return false;
+  if (record.job_id !== null && record.job_id !== undefined &&
+      (typeof record.job_id !== "string" || !record.job_id.trim() || record.job_id.length > 128)) return false;
+  if (record.agent_id !== null && record.agent_id !== undefined &&
+      (typeof record.agent_id !== "string" || !record.agent_id.trim() || record.agent_id.length > 80)) return false;
+  if (!SENSITIVITY.has(record.sensitivity)) return false;
+  if (!record.provenance || typeof record.provenance !== "object" ||
+      Array.isArray(record.provenance) || Object.keys(record.provenance).length > 32) return false;
+  for (const [key, value] of Object.entries(record.provenance)) {
+    if (!key || key.length > 64 || SECRET_KEY.test(key)) return false;
+    if (value !== null && !["string", "number", "boolean"].includes(typeof value)) return false;
+    if (typeof value === "number" && !Number.isFinite(value)) return false;
+  }
+  if (typeof record.storage_path !== "string" || !path.isAbsolute(record.storage_path)) return false;
+  return true;
+}
+
 export function readAssetReference(assetId, { registryDir } = {}) {
   if (!validUuid(assetId)) return null;
   let file;
@@ -207,7 +238,7 @@ export function readAssetReference(assetId, { registryDir } = {}) {
     const st = fs.lstatSync(file);
     if (st.isSymbolicLink() || !st.isFile() || st.nlink !== 1) return null;
     const record = JSON.parse(fs.readFileSync(file, "utf8"));
-    if (record.asset_version !== "asset-reference/1" || record.asset_id !== assetId) return null;
+    if (!validAssetRecord(record, assetId)) return null;
     return publicReference(record);
   } catch {
     return null;
@@ -222,7 +253,7 @@ export async function verifyAssetContent(assetId, { registryDir, assetRoot } = {
     const st = fs.lstatSync(file);
     if (st.isSymbolicLink() || !st.isFile() || st.nlink !== 1) return null;
     record = JSON.parse(fs.readFileSync(file, "utf8"));
-    if (record.asset_version !== "asset-reference/1" || record.asset_id !== assetId) return null;
+    if (!validAssetRecord(record, assetId)) return null;
     const root = fs.realpathSync(assetRoot || process.env.OUTPUT_DIR || "/output");
     const target = record.storage_path;
     if (typeof target !== "string" || !path.isAbsolute(target)) return null;

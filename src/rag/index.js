@@ -1,6 +1,7 @@
 import Database from "better-sqlite3";
 import { dataPath } from "../paths.js";
 import { readFileSync } from "node:fs";
+import { ragEmbeddingTimeoutMs } from "./timeout.js";
 
 const OLLAMA = process.env.OLLAMA_URL || "http://ollama:11434";
 const db = new Database(dataPath("rag.db"));
@@ -15,7 +16,7 @@ async function embed(text) {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ model: EMBED_MODEL, prompt: String(text) }),
-    signal: AbortSignal.timeout(60_000)
+    signal: AbortSignal.timeout(ragEmbeddingTimeoutMs())
   });
   const r = await res.json().catch(() => ({}));
   // model not pulled → {error}; Float32Array.from(undefined) used to throw a cryptic TypeError

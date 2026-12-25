@@ -34,6 +34,8 @@ services:
       OLLAMA_URL: http://ollama:11434
       LLM_MODEL: ${LLM_MODEL:-qwen2.5:3b}
       MODELS_REQUIRED: ${MODELS_REQUIRED:-qwen2.5:3b,nomic-embed-text}
+      EMBED_MODEL: ${EMBED_MODEL:-nomic-embed-text}
+      RAG_EMBED_TIMEOUT_MS: ${RAG_EMBED_TIMEOUT_MS:-180000}
       BROWSER_WS: ws://browser:3000
       ALLOWED_TERMINAL_CONTAINERS: grok-sandbox
       AGENT_NODES: ${AGENT_NODES:-true}        # every agent gets its own container node (node.* tools)

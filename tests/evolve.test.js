@@ -26,6 +26,7 @@ test("evolution report flags empty replies and skips corrupt log lines", () => {
     assert.match(result.stdout, /agent\.empty_reply: 1/);
     assert.match(result.stdout, /1 empty agent reply event\(s\) recorded/);
     assert.match(result.stdout, /1 error events recorded/);
+    assert.match(result.stdout, /existing one-turn recovery path resolves them/);
     assert.match(result.stdout, /\[evolve\] loop OK: EVOLVE\.md written/);
   } finally {
     rmSync(root, { recursive: true, force: true });

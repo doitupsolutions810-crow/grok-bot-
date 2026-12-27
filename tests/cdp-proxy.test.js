@@ -82,6 +82,13 @@ test("CDP proxy refuses paths outside the discovery and browser WebSocket APIs",
     });
     assert.equal(discoveryResponse.statusCode, 404);
     discoveryResponse.resume();
+    const methodResponse = await new Promise((resolve, reject) => {
+      const request = http.request({ hostname: "127.0.0.1", port: address.port, path: "/json/version", method: "POST" }, resolve);
+      request.once("error", reject);
+      request.end();
+    });
+    assert.equal(methodResponse.statusCode, 405);
+    methodResponse.resume();
   } finally {
     await proxy.close();
     await close(upstream);

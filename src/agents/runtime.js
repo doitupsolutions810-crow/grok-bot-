@@ -19,6 +19,7 @@ export async function runAgent(agent, userMessage, tools, opts = {}) {
     { role: "system", content: agent.systemPrompt },
     { role: "user", content: userMessage }
   ];
+  let emptyResponseRetried = false;
   // tools: ["*"] grants the full live toolset
   const available = agent.tools?.includes("*")
     ? tools
@@ -27,7 +28,30 @@ export async function runAgent(agent, userMessage, tools, opts = {}) {
   for (let step = 0; step < maxSteps; step++) {
     const reply = await chatRoute(messages, available, { mode: agent.mode || "chat" });
 
-    if (!reply.tool_calls?.length) return reply.content;   // final answer
+    if (!reply.tool_calls?.length) {
+      const content = typeof reply.content === "string"
+        ? reply.content
+        : reply.content == null ? "" : JSON.stringify(reply.content);
+      if (content.trim()) return content;
+
+      // Some local models execute a tool call successfully, then emit an empty
+      // assistant turn instead of summarizing the tool result. Give one bounded
+      // recovery turn; never loop indefinitely or silently return undefined.
+      if (!emptyResponseRetried && step < maxSteps - 1) {
+        emptyResponseRetried = true;
+        emit(opts.runId, "agent.empty_reply", {
+          agent: ctx.agent,
+          step,
+          afterToolResult: messages.some(message => message.role === "tool")
+        });
+        messages.push({
+          role: "user",
+          content: "Your last assistant response was empty. Use any tool result already in this conversation and give a concise final answer. Do not repeat a completed tool call."
+        });
+        continue;
+      }
+      return "The model returned an empty response after the available tool steps.";
+    }
 
     messages.push(reply);
     emit(opts.runId, "agent.message", { agent: ctx.agent, calls: reply.tool_calls.length });

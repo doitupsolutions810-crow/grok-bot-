@@ -77,17 +77,9 @@ export function recentFeedback(limit = 5) {
   return db.prepare("SELECT id, ts, run_id, comment, good FROM feedback ORDER BY id DESC LIMIT ?").all(limit);
 }
 
-// SSE plumbing for orchestrated modes (squad/deep stream {note} progress lines)
-export function sseStart(res) {
-  res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
-}
-export function sseNote(res, obj) {
-  try { res.write(`data: ${JSON.stringify(obj)}\n\n`); } catch {}
-}
-export function sseDone(res) {
-  try { res.write("data: [DONE]\n\n"); } catch {}
-  res.end();
-}
+// SSE helpers are shared by orchestrated streams and ordinary streamed chat.
+export { sseStart, sseNote, sseDone } from "./sse.js";
+import { sseStart, sseNote, sseDone } from "./sse.js";
 
 // Real streaming: pipe Ollama's token stream straight to the client
 export async function streamChat(res, agent, message, tools) {

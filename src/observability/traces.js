@@ -50,7 +50,7 @@ export function traceTools(tools, agent = "system") {
 }
 
 export function ledger() {
-  const rows = db.prepare("SELECT id seq, ts, agent, tool, duration_ms, ok, hash, prev_hash, args FROM tool_calls ORDER BY id").all();
+  const rows = db.prepare("SELECT id seq, ts, agent, tool, duration_ms, ok, error, hash, prev_hash, args FROM tool_calls ORDER BY id").all();
   let intact = true;
   rows.forEach(r => {
     const body = JSON.stringify({ agent: r.agent, tool: r.tool, args: r.args, ms: r.duration_ms, ok: r.ok, error: r.error, prev: r.prev_hash });

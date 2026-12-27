@@ -36,19 +36,20 @@ test("CDP proxy rewrites the browser WebSocket URL to its reachable authority", 
     listenHost: "127.0.0.1",
     listenPort: 0,
     upstreamHost: "127.0.0.1",
-    upstreamPort: upstreamAddress.port
+    upstreamPort: upstreamAddress.port,
+    advertisedHost: `browser.test:${upstreamAddress.port}`
   });
   try {
     const address = await proxy.listen();
     const response = await new Promise((resolve, reject) => {
-      const request = http.get({ hostname: "127.0.0.1", port: address.port, path: "/json/version", headers: { host: `browser.test:${address.port}` } }, resolve);
+      const request = http.get({ hostname: "127.0.0.1", port: address.port, path: "/json/version" }, resolve);
       request.once("error", reject);
     });
     assert.equal(response.statusCode, 200);
     const chunks = [];
     for await (const chunk of response) chunks.push(chunk);
     const payload = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-    assert.equal(payload.webSocketDebuggerUrl, `ws://browser.test:${address.port}/devtools/browser/test-id`);
+    assert.equal(payload.webSocketDebuggerUrl, `ws://browser.test:${upstreamAddress.port}/devtools/browser/test-id`);
     assert.equal(payload.Browser, "HeadlessChrome/test");
   } finally {
     await proxy.close();
@@ -75,6 +76,12 @@ test("CDP proxy refuses paths outside the discovery and browser WebSocket APIs",
     const chunks = [];
     for await (const chunk of response) chunks.push(chunk);
     assert.equal(Buffer.concat(chunks).toString("utf8"), "not found");
+    const discoveryResponse = await new Promise((resolve, reject) => {
+      const request = http.get({ hostname: "127.0.0.1", port: address.port, path: "/json/list" }, resolve);
+      request.once("error", reject);
+    });
+    assert.equal(discoveryResponse.statusCode, 404);
+    discoveryResponse.resume();
   } finally {
     await proxy.close();
     await close(upstream);

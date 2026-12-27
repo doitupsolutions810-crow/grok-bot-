@@ -24,7 +24,7 @@ function createCdpProxy({
       port: upstreamPort,
       method: req.method,
       path: req.url,
-      headers: { ...req.headers, host: `${upstreamHost}:${upstreamPort}`, connection: "close" }
+      headers: { ...req.headers, host: `${upstreamHost}:${upstreamPort}`, connection: "close", "accept-encoding": "identity" }
     }, upstreamRes => {
       const chunks = [];
       upstreamRes.on("data", chunk => chunks.push(chunk));

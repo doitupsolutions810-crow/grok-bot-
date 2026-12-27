@@ -27,13 +27,13 @@ export function sseStart(res) {
 
   // Flush a comment immediately, then keep the connection alive during planning,
   // model inference, tool execution, and lead synthesis.
-  try { res.write(": connected\\n\\n"); } catch { return; }
+  try { res.write(": connected\n\n"); } catch { return; }
   const timer = setInterval(() => {
     if (res.destroyed || res.writableEnded) {
       stopHeartbeat(res);
       return;
     }
-    try { res.write(": heartbeat\\n\\n"); }
+    try { res.write(": heartbeat\n\n"); }
     catch { stopHeartbeat(res); }
   }, HEARTBEAT_MS);
   timer.unref?.();
@@ -43,12 +43,14 @@ export function sseStart(res) {
 
 export function sseNote(res, obj) {
   try {
-    if (!res.destroyed && !res.writableEnded) res.write(`data: ${JSON.stringify(obj)}\\n\\n`);
+    if (!res.destroyed && !res.writableEnded) res.write("data: " + JSON.stringify(obj) + "\n\n");
   } catch { stopHeartbeat(res); }
 }
 
 export function sseDone(res) {
   stopHeartbeat(res);
-  try { if (!res.destroyed && !res.writableEnded) res.write("data: [DONE]\\n\\n"); } catch {}
-  if (!res.writableEnded) res.end();
+  if (!res.destroyed && !res.writableEnded) {
+    try { res.write("data: [DONE]\n\n"); } catch {}
+    res.end();
+  }
 }

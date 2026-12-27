@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 
-process.env.GROK_SSE_HEARTBEAT_MS = "250";
+process.env.AVRONE_SSE_HEARTBEAT_MS = "250";
 const { sseStart, sseNote, sseDone } = await import("../src/observability/sse.js");
 
 class FakeResponse extends EventEmitter {

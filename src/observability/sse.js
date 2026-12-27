@@ -2,7 +2,7 @@
 // SSE comments are ignored by event parsers but refresh idle body timeouts in clients
 // (including Node/Undici's default response-body timeout).
 
-const rawInterval = Number(process.env.GROK_SSE_HEARTBEAT_MS);
+const rawInterval = Number(process.env.AVRONE_SSE_HEARTBEAT_MS);
 const HEARTBEAT_MS = Number.isFinite(rawInterval) && rawInterval > 0
   ? Math.max(250, Math.min(60_000, Math.floor(rawInterval)))
   : 15_000;

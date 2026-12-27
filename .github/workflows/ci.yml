@@ -29,6 +29,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Reject retired product-brand references
+        run: node scripts/check-branding.mjs
+
       - name: Config compatibility check (core + full profile)
         run: |
           docker compose config --quiet

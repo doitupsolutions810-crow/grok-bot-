@@ -68,10 +68,10 @@ export function queryTraces(limit = 50) {
 
 // Run feedback: thumbs up/down + free-text, replayable and injected into context
 export function recordFeedback({ runId = "", comment = "", good = true } = {}) {
-  const { last_insert_rowid: id } = db.prepare(
+  const result = db.prepare(
     "INSERT INTO feedback (ts, run_id, comment, good) VALUES (datetime('now'),?,?,?)"
   ).run(runId, String(comment).slice(0, 2000), good ? 1 : 0);
-  return id;
+  return Number(result.lastInsertRowid);
 }
 export function recentFeedback(limit = 5) {
   return db.prepare("SELECT id, ts, run_id, comment, good FROM feedback ORDER BY id DESC LIMIT ?").all(limit);

@@ -28,18 +28,37 @@ const results = [
   await test("boot self-test green", () =>
     `${r.selftest.length}/${r.selftest.length} subsystems live`),
 
-  await test("LLM live tool-call: terminal", async () => {
-    const res = await post("/chat", {
-      agentId: "grok-main",
-      message: "You must use the terminal tool exactly once. Call it with command `uname -s`; do not answer from prior knowledge. After the tool returns, state the operating-system name."
+  await test("LLM live tool-call: isolated terminal-only agent", async () => {
+    // Restrict this probe to the one capability it is intended to verify. The
+    // primary agent has 32 tools, which makes a tiny local model needlessly
+    // stochastic for a one-command smoke test.
+    const name = "qa-terminal-" + Date.now().toString(36);
+    const created = await post("/agents", {
+      name,
+      job: "Run exactly the requested shell command with the terminal tool, then summarize its stdout. Do not use another tool.",
+      tools: ["terminal"],
+      model: process.env.LLM_MODEL || "qwen2.5:3b",
+      mode: "chat", review: false, emoji: "🧪"
     }).then(j);
-    if (!/linux/i.test(res.answer || "")) throw new Error(JSON.stringify(res).slice(0, 600));
-    const traces = await fetch(`${BASE}/api/traces?limit=100`).then(j);
-    const executed = traces.find(item => item.tool === "terminal" && String(item.args).includes("uname -s"));
-    if (!executed || Number(executed.ok) !== 1) throw new Error("terminal tool execution was not recorded as successful");
-    return "agent invoked terminal; trace ledger confirms successful sandbox execution";
+    if (!created.ok || !created.id) throw new Error("could not create restricted probe agent: " + JSON.stringify(created));
+    try {
+      const session = "live-terminal-" + Date.now().toString(36);
+      const res = await post("/chat", {
+        agentId: created.id,
+        session,
+        message: "Use the terminal tool exactly once with the command uname -s. Do not answer from prior knowledge and do not make any additional tool calls. After the tool returns, state the operating-system name from stdout."
+      }).then(j);
+      const traces = await fetch(`${BASE}/api/traces?limit=100`).then(j);
+      const matching = traces.filter(item => item.agent === created.id && item.tool === "terminal" && String(item.args).includes("uname -s"));
+      if (matching.length !== 1 || Number(matching[0]?.ok) !== 1) {
+        throw new Error(JSON.stringify({ answer: res.answer, matchingTerminalCalls: matching }).slice(0, 900));
+      }
+      if (!/linux/i.test(res.answer || "")) throw new Error("terminal output was not summarized correctly: " + JSON.stringify(res).slice(0, 600));
+      return "restricted agent invoked terminal once; trace ledger confirms successful sandbox execution";
+    } finally {
+      await fetch(`${BASE}/api/agents/${created.id}`, { method: "DELETE" }).catch(() => {});
+    }
   }),
-
   await test("teammate CRUD round-trip", async () => {
     const name = `qa-${Date.now().toString(36)}`;
     const created = await post("/agents", {

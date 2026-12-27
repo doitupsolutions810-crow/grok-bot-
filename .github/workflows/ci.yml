@@ -1,3 +1,4 @@
+# Live browser/CDP regression gate for the isolated repair branch.
 name: live-tests
 on:
   push: { branches: [main, "fix/browser-cdp-network-proxy"] }

@@ -7,9 +7,10 @@ function createCdpProxy({
   listenHost = "0.0.0.0",
   listenPort = 3000,
   upstreamHost = "127.0.0.1",
-  upstreamPort = 9222
+  upstreamPort = 9222,
+  advertisedHost = "browser:3000"
 } = {}) {
-  const allowedHttpPath = path => path === "/json" || path.startsWith("/json/");
+  const allowedHttpPath = path => path === "/json/version";
   const allowedWsPath = path => path.startsWith("/devtools/browser/");
 
   const server = http.createServer((req, res) => {
@@ -39,8 +40,7 @@ function createCdpProxy({
             if (typeof advertised === "string") {
               const upstreamUrl = new URL(advertised);
               const scheme = upstreamUrl.protocol === "wss:" ? "wss:" : "ws:";
-              const publicHost = req.headers.host || `localhost:${listenPort}`;
-              payload.webSocketDebuggerUrl = `${scheme}//${publicHost}${upstreamUrl.pathname}${upstreamUrl.search}`;
+              payload.webSocketDebuggerUrl = `${scheme}//${advertisedHost}${upstreamUrl.pathname}${upstreamUrl.search}`;
               body = Buffer.from(JSON.stringify(payload));
               headers["content-length"] = String(body.length);
             }

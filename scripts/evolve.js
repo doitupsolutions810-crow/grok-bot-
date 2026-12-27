@@ -61,6 +61,10 @@ function propose(stats, skills) {
   if (stats.errors > 0) {
     p.push(`- ${stats.errors} error events recorded — replay the failing flows and fix the top erroring tool first.`);
   }
+  const emptyReplies = stats.byKind["agent.empty_reply"] || 0;
+  if (emptyReplies > 0) {
+    p.push(`- ${emptyReplies} empty agent reply event(s) recorded — inspect response extraction and add one bounded retry/fallback; preserve the empty-reply event in the run ledger and never retry indefinitely.`);
+  }
   for (const [tool, n] of top(stats.toolCalls, 3)) {
     p.push(`- \`${tool}\` is the most-used tool (${n} calls) — teach a skill that makes its common flow one call.`);
   }

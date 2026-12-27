@@ -20,8 +20,16 @@ function client(model) {
 // Non-stream calls return the MESSAGE (choices[0].message) directly — that's
 // what the agent loop reads (.content, .tool_calls). Streaming returns the raw
 // stream for piping.
+//
+// CHAIN is already ordered primary → fallback. Reversing it for chat made the
+// configured LLM_MODEL run last, causing avoidable 404 retries and tool-turn
+// exhaustion whenever optional fallback tags were not installed.
+export function modelOrder() {
+  return [...CHAIN];
+}
+
 export async function chatRoute(messages, tools = [], { mode = "chat", stream = false } = {}) {
-  const order = mode === "chat" ? CHAIN.slice().reverse().concat(CHAIN[0]) : CHAIN; // chat = fast-first; heavy = big-first
+  const order = modelOrder();
   let lastErr;
   for (const model of order) {
     try {

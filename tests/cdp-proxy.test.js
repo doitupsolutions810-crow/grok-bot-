@@ -4,7 +4,7 @@ import http from "node:http";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
-const { createCdpProxy } = require("../browser-service/cdp-proxy.js");
+const { createCdpProxy } = require("../browser-service/cdp-proxy.cjs");
 
 function listen(server) {
   return new Promise((resolve, reject) => {

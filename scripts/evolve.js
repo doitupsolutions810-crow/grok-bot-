@@ -63,7 +63,7 @@ function propose(stats, skills) {
   }
   const emptyReplies = stats.byKind["agent.empty_reply"] || 0;
   if (emptyReplies > 0) {
-    p.push(`- ${emptyReplies} empty agent reply event(s) recorded — inspect response extraction and add one bounded retry/fallback; preserve the empty-reply event in the run ledger and never retry indefinitely.`);
+    p.push(`- ${emptyReplies} empty agent reply event(s) recorded — inspect model response quality and verify the existing one-turn recovery path resolves them; alert on repeated empties or missing final answers.`);
   }
   for (const [tool, n] of top(stats.toolCalls, 3)) {
     p.push(`- \`${tool}\` is the most-used tool (${n} calls) — teach a skill that makes its common flow one call.`);

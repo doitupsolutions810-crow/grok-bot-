@@ -16,12 +16,12 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
 
-  grok-bot:
+  avrone-agent-network:
     build: .
-    container_name: grok-bot
+    container_name: avrone-agent-network
     restart: unless-stopped
     # Keep the unauthenticated control plane local; expose remotely only via an authenticated TLS proxy/private tunnel.
-    ports: ["${GROK_BIND_ADDR:-127.0.0.1}:${GROK_PORT:-3000}:3000"]
+    ports: ["${AVRONE_BIND_ADDR:-127.0.0.1}:${AVRONE_PORT:-3000}:3000"]
     # Lets the in-container AVRONE bridge reach a host-launched AVRONE on Linux too.
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -33,19 +33,19 @@ services:
       LLM_MODEL: ${LLM_MODEL:-qwen2.5:3b}
       MODELS_REQUIRED: ${MODELS_REQUIRED:-qwen2.5:3b,nomic-embed-text}
       BROWSER_WS: ws://browser:3000
-      ALLOWED_TERMINAL_CONTAINERS: grok-sandbox
+      ALLOWED_TERMINAL_CONTAINERS: avrone-agent-sandbox
       BOOT_STRICT: ${BOOT_STRICT:-true}
       # Governor (Avrone) — health-gated parallelism
-      GROK_MAX_PARALLEL: ${GROK_MAX_PARALLEL:-4}
-      GROK_MIN_PARALLEL: ${GROK_MIN_PARALLEL:-1}
-      GROK_WANT_PARALLEL: ${GROK_WANT_PARALLEL:-}
-      GROK_THERMAL_MAX_C: ${GROK_THERMAL_MAX_C:-80}
-      GROK_GOVERNOR: ${GROK_GOVERNOR:-true}
+      AVRONE_MAX_PARALLEL: ${AVRONE_MAX_PARALLEL:-4}
+      AVRONE_MIN_PARALLEL: ${AVRONE_MIN_PARALLEL:-1}
+      AVRONE_WANT_PARALLEL: ${AVRONE_WANT_PARALLEL:-}
+      AVRONE_THERMAL_MAX_C: ${AVRONE_THERMAL_MAX_C:-80}
+      AVRONE_GOVERNOR: ${AVRONE_GOVERNOR:-true}
       # Orchestration (Trinity)
-      GROK_SQUAD_N: ${GROK_SQUAD_N:-4}
-      GROK_SQUAD_STEPS: ${GROK_SQUAD_STEPS:-12}
-      GROK_DEEP_ROUNDS: ${GROK_DEEP_ROUNDS:-3}
-      GROK_MAX_SPAWN_DEPTH: ${GROK_MAX_SPAWN_DEPTH:-2}
+      AVRONE_SQUAD_N: ${AVRONE_SQUAD_N:-4}
+      AVRONE_SQUAD_STEPS: ${AVRONE_SQUAD_STEPS:-12}
+      AVRONE_DEEP_ROUNDS: ${AVRONE_DEEP_ROUNDS:-3}
+      AVRONE_MAX_SPAWN_DEPTH: ${AVRONE_MAX_SPAWN_DEPTH:-2}
       SKILLS_DIR: /app/skills
       WHISPER_URL: ${WHISPER_URL:-}             # full profile: http://whisper:9000 (HTTP STT sidecar)
       PIPER_CMD: ${PIPER_CMD:-}                 # TTS binary override (default: piper)
@@ -59,7 +59,7 @@ services:
 
   ollama:
     image: ollama/ollama:latest
-    container_name: grok-ollama
+    container_name: avrone-ollama
     restart: unless-stopped
     volumes: [ollama_models:/root/.ollama]
     # GPU: uncomment deploy.resources.devices [driver: nvidia, count: all, capabilities: [gpu]]
@@ -68,8 +68,8 @@ services:
     build:
       context: .
       dockerfile: browser-service/Dockerfile
-    image: grok-browser:local
-    container_name: grok-browser
+    image: avrone-browser:local
+    container_name: avrone-browser
     restart: unless-stopped
     volumes:
       - browser_profile:/profile        # logins + cookies persist across restarts & bots
@@ -99,4 +99,4 @@ volumes:
   ollama_models:
   comfyui_models:
   browser_profile:                  # shared persistent browser computer
-  grok_workspace:                   # shared sandbox filesystem for all agents
+  avrone_agent_workspace:                   # shared sandbox filesystem for all agents

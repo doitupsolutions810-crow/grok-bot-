@@ -1,5 +1,5 @@
 #!/bin/sh
-# Local, GitHub-independent verification for the self-hosted Grok Bot stack.
+# Local, GitHub-independent verification for the self-hosted AVRONE Agent Network stack.
 # .env.full enables vision; first boot may pull several GB, so the default boot
 # gate is 60 minutes. Increase VERIFY_BOOT_TIMEOUT_SECONDS for slow hosts.
 set -u
@@ -71,12 +71,12 @@ else
   skip_step "boot self-test gate" "a prerequisite or Compose startup step failed"
 fi
 if [ "$FAILED" -eq 0 ]; then
-  step "live agent tests (real inference, Docker terminal, browser, squad)" docker compose exec -T grok-bot node tests/live.test.js || true
+  step "live agent tests (real inference, Docker terminal, browser, squad)" docker compose exec -T avrone-agent-network node tests/live.test.js || true
 else
   skip_step "live agent tests" "the boot gate did not pass"
 fi
 if [ "$FAILED" -eq 0 ]; then
-  step "agents' evolution loop (EVOLVE.md)" docker compose exec -T grok-bot node scripts/evolve.js || true
+  step "agents' evolution loop (EVOLVE.md)" docker compose exec -T avrone-agent-network node scripts/evolve.js || true
 else
   skip_step "agents' evolution loop" "a required prior gate did not pass"
 fi
@@ -105,7 +105,7 @@ fi
   if [ "$FAILED" -ne 0 ]; then
     echo "**FAILURES DETECTED** — the candidate is not verified. See the FAIL lines and boot logs above."
   elif [ "$SKIPPED" -ne 0 ]; then
-    echo "**GROK BOT CORE VERIFIED / INTEGRATION PARTIAL** — core checks passed, but optional integration checks were skipped."
+    echo "**AVRONE AGENT NETWORK CORE VERIFIED / INTEGRATION PARTIAL** — core checks passed, but optional integration checks were skipped."
   else
     echo "**SYSTEM GREEN** — booted, strict self-tests passed, live tests passed, evolution report written, and AVRONE's offline suite passed. $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
   fi

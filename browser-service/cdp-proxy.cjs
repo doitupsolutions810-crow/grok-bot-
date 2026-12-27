@@ -10,7 +10,7 @@ function createCdpProxy({
   upstreamPort = 9222,
   advertisedHost = "browser:3000"
 } = {}) {
-  const allowedHttpPath = path => path === "/json/version";
+  const allowedHttpPath = path => path === "/json/version" || path === "/json/version/";
   const allowedWsPath = path => path.startsWith("/devtools/browser/");
 
   const server = http.createServer((req, res) => {
@@ -25,7 +25,8 @@ function createCdpProxy({
       hostname: upstreamHost,
       port: upstreamPort,
       method: req.method,
-      path: req.url,
+      // Playwright requests /json/version/; Chromium exposes the canonical path without the slash.
+      path: req.url === "/json/version/" ? "/json/version" : req.url,
       headers: { ...req.headers, host: `${upstreamHost}:${upstreamPort}`, connection: "close", "accept-encoding": "identity" }
     }, upstreamRes => {
       const chunks = [];

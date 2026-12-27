@@ -30,7 +30,7 @@ test("SSE sends an immediate comment and periodic keepalives, without duplicate 
   sseStart(response);
   assert.equal(response.writeHeadCount, 1);
   assert.equal(response.status, 200);
-  assert.match(response.headers["content-type"], /^text\\/event-stream/);
+  assert.ok(response.headers["content-type"].startsWith("text/event-stream"));
   assert.ok(response.writes.some(chunk => chunk.startsWith(": connected")));
   sseNote(response, { note: "plan started" });
   await delay(600);

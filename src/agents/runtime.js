@@ -15,6 +15,8 @@ export async function runAgent(agent, userMessage, tools, opts = {}) {
     run: { runId: opts.runId },
     spawnDepth: opts.spawnDepth ?? 0
   };
+  // Injectable only for deterministic regression tests; production uses the configured router.
+  const chat = typeof opts.chatRoute === "function" ? opts.chatRoute : chatRoute;
   const messages = resume || [
     { role: "system", content: agent.systemPrompt },
     { role: "user", content: userMessage }
@@ -26,7 +28,7 @@ export async function runAgent(agent, userMessage, tools, opts = {}) {
     : tools.filter(t => agent.tools?.includes(t.name) || agent.tools?.includes(t.name.split(".")[0]));
 
   for (let step = 0; step < maxSteps; step++) {
-    const reply = await chatRoute(messages, available, { mode: agent.mode || "chat" });
+    const reply = await chat(messages, available, { mode: agent.mode || "chat" });
 
     if (!reply.tool_calls?.length) {
       const content = typeof reply.content === "string"

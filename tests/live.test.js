@@ -55,22 +55,37 @@ const results = [
   }),
 
   await test("squad mode: real parallel workers", async () => {
-    const res = await post("/chat", {
+    // Squad runs can legitimately exceed fetch's default 300 s response-header
+    // timeout. The streaming route sends headers immediately and reports notes
+    // while the real workers execute.
+    const response = await post("/chat/stream", {
       mode: "squad",
       message: "From the sandbox: run `uname -s`, check what `df -h /workspace` says, and report the current time — merge all three into one answer."
-    }).then(j);
-    if (!res.answer || res.answer.length < 30) throw new Error(JSON.stringify(res).slice(0, 300));
-    if (!Array.isArray(res.notes)) throw new Error("no orchestration notes returned");
-    return `${res.notes.length} notes, answer merged (${res.answer.length} chars)`;
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const raw = await response.text();
+    const events = raw.split(/\r?\n/)
+      .filter(line => line.startsWith("data: "))
+      .map(line => line.slice(6))
+      .filter(data => data !== "[DONE]")
+      .map(data => JSON.parse(data));
+    const answer = events.map(event => event.delta || "").join("");
+    const notes = events.map(event => event.note).filter(Boolean);
+    if (answer.startsWith("orchestration failed:")) throw new Error(answer);
+    if (answer.length < 30) throw new Error(`short or empty streamed answer: ${raw.slice(0, 300)}`);
+    if (!notes.some(note => note.startsWith("Workers done:"))) throw new Error("stream ended without a worker-completion note");
+    return `${notes.length} notes, answer merged (${answer.length} chars)`;
   }),
 
-  await test("CodeX replay: run lifecycle logged", async () => {
+  await test("CodeX replay: completed run lifecycle logged", async () => {
     const runs = await fetch(`${BASE}/api/runs`).then(j);
     if (!runs.length) throw new Error("no runs recorded");
-    const run = await fetch(`${BASE}/api/runs/${runs[0].runId}`).then(j);
+    const completed = runs.find(item => item.done);
+    if (!completed) throw new Error("no completed run recorded");
+    const run = await fetch(`${BASE}/api/runs/${completed.runId}`).then(j);
     const kinds = run.events.map(e => e.kind);
     if (!kinds.includes("run.start") || !kinds.includes("run.done")) throw new Error(`kinds: ${kinds.join(",")}`);
-    return `${runs[0].runId}: ${run.events.length} events, corrupt lines skipped`;
+    return `${completed.runId}: ${run.events.length} events, full lifecycle`;
   }),
 
   await test("governor: health-gated parallelism", async () => {

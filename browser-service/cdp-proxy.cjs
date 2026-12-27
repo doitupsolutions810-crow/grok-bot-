@@ -14,9 +14,10 @@ function createCdpProxy({
   const allowedWsPath = path => path.startsWith("/devtools/browser/");
 
   const server = http.createServer((req, res) => {
-    if (!allowedHttpPath(req.url || "")) {
-      res.writeHead(404, { "content-type": "text/plain", "connection": "close" });
-      res.end("not found");
+    if (req.method !== "GET" || !allowedHttpPath(req.url || "")) {
+      const status = req.method === "GET" ? 404 : 405;
+      res.writeHead(status, { "content-type": "text/plain", "connection": "close", ...(status === 405 ? { allow: "GET" } : {}) });
+      res.end(status === 405 ? "method not allowed" : "not found");
       return;
     }
 

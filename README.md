@@ -1,6 +1,6 @@
-# Grok Bot ⚡
+# AVRONE Agent Network ⚡
 
-A self-hosted agent platform with full **Grok Bot parity**: Docker-connected on boot,
+A self-hosted agent platform with full **AVRONE Agent Network parity**: Docker-connected on boot,
 open-source LLMs (Ollama), MCP plugins, a personal terminal, a shared persistent
 browser computer, and — new — the **Avrone agentic workflow**: plan → parallel
 squad → lead merge, adversarial deep review waves, health-gated parallelism, and a
@@ -15,7 +15,7 @@ servers, and runs live self-tests (`BOOT_STRICT`) before serving traffic.
 cp .env.example .env
 docker compose up -d --build
 # watch the live boot: images pulled, models pulled, MCP handshake, self-tests
-docker compose logs -f grok-bot
+docker compose logs -f avrone-agent-network
 ```
 
 > **First boot:** the API comes up only after the full boot chain finishes —
@@ -32,7 +32,7 @@ docker compose --profile full up -d --build
 
 Open `http://127.0.0.1:3000` — the web console (Chat · Team · Runs · Ledger · Approvals).
 
-**Network security:** the Compose service binds to loopback by default because the current console/API does not enforce its token middleware. Do not set `GROK_BIND_ADDR=0.0.0.0` or publish port 3000 directly to the Internet. For remote use, place it behind an authenticated HTTPS reverse proxy or private VPN/tunnel that authenticates users before forwarding traffic. The existing `/auth/token` endpoint is not an authentication boundary while it remains publicly reachable.
+**Network security:** the Compose service binds to loopback by default because the current console/API does not enforce its token middleware. Do not set `AVRONE_BIND_ADDR=0.0.0.0` or publish port 3000 directly to the Internet. For remote use, place it behind an authenticated HTTPS reverse proxy or private VPN/tunnel that authenticates users before forwarding traffic. The existing `/auth/token` endpoint is not an authentication boundary while it remains publicly reachable.
 
 To verify the stack without GitHub Actions, run `./verify.sh`. It waits up to 60 minutes by default for a true ready state, detects early crashes/restart loops, runs the real live suite, and writes the verdict to `data/VERIFY.md`. Use `VERIFY_BOOT_TIMEOUT_SECONDS=7200 ./verify.sh` on slower hosts. A skipped AVRONE check is reported as **partial**, not system-green.
 
@@ -66,8 +66,8 @@ To verify the stack without GitHub Actions, run `./verify.sh`. It waits up to 60
 Everything is env-driven (see `.env.example`). Key knobs:
 
 - `MODELS_REQUIRED` — models pulled on boot AND valid teammate models (CI uses `qwen2.5:3b,nomic-embed-text`)
-- `GROK_MAX_PARALLEL` / `GROK_MIN_PARALLEL` / `GROK_WANT_PARALLEL` / `GROK_THERMAL_MAX_C` — Governor
-- `GROK_SQUAD_N` / `GROK_SQUAD_STEPS` / `GROK_DEEP_ROUNDS` / `GROK_MAX_SPAWN_DEPTH` — Trinity
+- `AVRONE_MAX_PARALLEL` / `AVRONE_MIN_PARALLEL` / `AVRONE_WANT_PARALLEL` / `AVRONE_THERMAL_MAX_C` — Governor
+- `AVRONE_SQUAD_N` / `AVRONE_SQUAD_STEPS` / `AVRONE_DEEP_ROUNDS` / `AVRONE_MAX_SPAWN_DEPTH` — Trinity
 - `BOOT_STRICT=false` to boot degraded instead of failing
 
 ## Models: the free open-source route
@@ -124,32 +124,32 @@ and the browser — 8 live tests including a squad end-to-end run, CodeX replay,
 governor snapshot, and ledger integrity.
 
 ```bash
-docker compose exec grok-bot node tests/live.test.js
+docker compose exec avrone-agent-network node tests/live.test.js
 ```
 
-## The system bridge (AVRONE ↔ Grok Bot)
+## The system bridge (AVRONE ↔ AVRONE Agent Network)
 
 The two halves of the system conclude into one:
 
-- **Grok Bot → AVRONE:** the `avrone.squad` tool lets any Grok Bot agent delegate a whole task to AVRONE's own squad (plan → parallel workers with real tools → lead merge; `mode: "deep"` adds adversarial review waves). Set `AVRONE_URL` (e.g. `http://host.docker.internal:8710`) and it's live; AVRONE answers through its plain `/api/chat`.
-- **AVRONE → Grok Bot:** AVRONE agents already ship the `http_request` tool, so they call Grok Bot's API directly — e.g. `http_request POST http://localhost:3000/api/chat {"message": "...", "mode": "squad"}` — reaching this terminal, browser, team and ledger.
-- **MCP, both ways:** `avrone-mcp` exposes AVRONE to any MCP client (`avrone_squad`, `avrone_chat`, `avrone_deep`, `avrone_tools`); Grok Bot handshakes MCP servers at boot from `config/agents.json`.
+- **AVRONE Agent Network → AVRONE:** the `avrone.squad` tool lets any AVRONE Agent Network agent delegate a whole task to AVRONE's own squad (plan → parallel workers with real tools → lead merge; `mode: "deep"` adds adversarial review waves). Set `AVRONE_URL` (e.g. `http://host.docker.internal:8710`) and it's live; AVRONE answers through its plain `/api/chat`.
+- **AVRONE → AVRONE Agent Network:** AVRONE agents already ship the `http_request` tool, so they call AVRONE Agent Network's API directly — e.g. `http_request POST http://localhost:3000/api/chat {"message": "...", "mode": "squad"}` — reaching this terminal, browser, team and ledger.
+- **MCP, both ways:** `avrone-mcp` exposes AVRONE to any MCP client (`avrone_squad`, `avrone_chat`, `avrone_deep`, `avrone_tools`); AVRONE Agent Network handshakes MCP servers at boot from `config/agents.json`.
 
 ## The agents' evolution loop
 
 The agents evolve through their own runs — the same sequential process that built the system:
 
 1. **Observe** — every run lands in the Eternal CodeX JSONL; user feedback (`POST /api/feedback`) is injected into future context.
-2. **Conclude** — `scripts/evolve.js` scans the run logs (corrupt lines skipped), counts tool use and errors, lists recorded skills, and writes `data/EVOLVE.md` with proposed next evolutions: `docker compose exec grok-bot node scripts/evolve.js` (CI runs it right after the live tests).
+2. **Conclude** — `scripts/evolve.js` scans the run logs (corrupt lines skipped), counts tool use and errors, lists recorded skills, and writes `data/EVOLVE.md` with proposed next evolutions: `docker compose exec avrone-agent-network node scripts/evolve.js` (CI runs it right after the live tests).
 3. **Evolve** — recorded skills become replayable tools; AVRONE's test-gated self-evolution (`AVRONE_SELF_EVOLVE=allow` in its `deploy/full.env`) proposes code edits that land only if the full test suite passes.
 4. **Re-benchmark** — `tools/model_bench.py` re-validates the model default after any model or stack change, so the system never silently degrades.
 
 ## Launch locally (the sequential process)
 
 `./launch.sh` runs the same sequence used to build the system, in order:
-preflight → models → AVRONE (offline suite, doctor, launch) → Grok Bot (full
+preflight → models → AVRONE (offline suite, doctor, launch) → AVRONE Agent Network (full
 profile, boot self-tests) → live tests → the evolution report. Both consoles
-end up live: AVRONE on `:8710`, Grok Bot on `:3000`, with `EVOLVE.md` in
+end up live: AVRONE on `:8710`, AVRONE Agent Network on `:3000`, with `EVOLVE.md` in
 `./data`.
 
 ### Verify without CI
@@ -168,9 +168,9 @@ and logs on boot failure. Override the wait budget with
 `VERIFY_BOOT_TIMEOUT_SECONDS=7200 ./verify.sh` on slow hosts.
 
 - `SYSTEM GREEN`: boot self-tests and live tests passed, EVOLVE.md was written, and the adjacent AVRONE offline suite passed.
-- `GROK BOT CORE VERIFIED / INTEGRATION PARTIAL`: all required Grok Bot checks passed, but the AVRONE repo or Python was absent.
+- `GROK BOT CORE VERIFIED / INTEGRATION PARTIAL`: all required AVRONE Agent Network checks passed, but the AVRONE repo or Python was absent.
 - To make AVRONE mandatory, run `VERIFY_REQUIRE_AVRONE=true AVRONE_DIR=../Avrone ./verify.sh`.
-- `./launch.sh` starts AVRONE first when present and health-checks its API; it reuses the same bounded boot gate for Grok Bot. If AVRONE cannot be reached, it does not falsely claim the bridge is live. Set `LAUNCH_REQUIRE_AVRONE=true` to stop the launch when the combined bridge cannot be verified.
+- `./launch.sh` starts AVRONE first when present and health-checks its API; it reuses the same bounded boot gate for AVRONE Agent Network. If AVRONE cannot be reached, it does not falsely claim the bridge is live. Set `LAUNCH_REQUIRE_AVRONE=true` to stop the launch when the combined bridge cannot be verified.
 
 Boot is race-hardened: images already on the host are not re-pulled, required
 models must become visible in Ollama before self-tests, and the verifier's

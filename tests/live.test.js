@@ -1,8 +1,8 @@
-// Live integration harness — runs INSIDE the grok-bot container against the
+// Live integration harness — runs INSIDE the avrone-agent-network container against the
 // real stack (Ollama inference, docker exec, browser, SQLite). No mocks.
-// CI runs this after boot: docker compose exec grok-bot node tests/live.test.js
+// CI runs this after boot: docker compose exec avrone-agent-network node tests/live.test.js
 
-const BASE = process.env.GROKBOT_URL || "http://localhost:3000";
+const BASE = process.env.AVRONE_AGENT_NETWORK_URL || "http://localhost:3000";
 const j = (r) => r.json();
 const post = (path, body) => fetch(`${BASE}/api${path}`, {
   method: "POST", headers: { "content-type": "application/json" },

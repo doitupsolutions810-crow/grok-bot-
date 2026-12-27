@@ -24,8 +24,8 @@ jobs:
       BOOT_STRICT: "true"
       # Keep concurrent Qwen calls within hosted CPU-runner capacity while
       # still exercising two real workers in the squad integration test.
-      GROK_MAX_PARALLEL: "2"
-      GROK_SQUAD_N: "2"
+      AVRONE_MAX_PARALLEL: "2"
+      AVRONE_SQUAD_N: "2"
     steps:
       - uses: actions/checkout@v4
 
@@ -54,7 +54,7 @@ jobs:
             grep -q '"ready":true' status.json
           else
             echo "server never answered within the 25-minute window; last boot logs:"
-            docker compose logs --tail 30 grok-bot 2>&1 | tail -n 10 | while IFS= read -r l; do
+            docker compose logs --tail 30 avrone-agent-network 2>&1 | tail -n 10 | while IFS= read -r l; do
               l="${l//%/%25}"
               echo "::error::${l:0:220}"
             done
@@ -62,20 +62,20 @@ jobs:
           fi
 
       - name: Unit regression tests
-        run: docker compose exec -T grok-bot npm test
+        run: docker compose exec -T avrone-agent-network npm test
 
       - name: Live agent tests (real inference, docker exec, browser)
-        run: docker compose exec -T grok-bot node tests/live.test.js
+        run: docker compose exec -T avrone-agent-network node tests/live.test.js
 
       - name: Agents' evolution loop (writes EVOLVE.md from the live runs)
-        run: docker compose exec -T grok-bot node scripts/evolve.js
+        run: docker compose exec -T avrone-agent-network node scripts/evolve.js
 
       - name: Boot + agent logs on failure
         if: failure()
         run: |
           docker compose logs --tail 300
           # surface the failure tail as run annotations too (readable without sign-in)
-          docker compose logs --tail 40 grok-bot 2>&1 | tail -n 10 | while IFS= read -r l; do
+          docker compose logs --tail 40 avrone-agent-network 2>&1 | tail -n 10 | while IFS= read -r l; do
             l="${l//%/%25}"
             echo "::error::${l:0:220}"
           done

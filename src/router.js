@@ -22,7 +22,7 @@ export function makeRouter({ tools, docker }) {
   const r = Router();
   const { agents } = loadAgents();
   const find = id => {
-    const found = findAgent(id) || agents["grok-main"];
+    const found = findAgent(id) || agents["avrone-main"];
     // User-created bots are stored as roster records; the runtime needs the
     // full agent shape (especially its generated system prompt) before chat.
     return found && !found.systemPrompt && found.job !== undefined ? toAgent(found) : found;
@@ -114,7 +114,7 @@ export function makeRouter({ tools, docker }) {
 
   // ---------- chat (all modes) ----------
   r.post("/chat", async (req, res) => {
-    const { agentId = "grok-main", message, session = "default", mode = "chat", rounds, firstAnswer } = req.body || {};
+    const { agentId = "avrone-main", message, session = "default", mode = "chat", rounds, firstAnswer } = req.body || {};
     if (!message) return res.status(400).json({ error: "message required" });
     const agent = agentId === "team" ? dispatch(message) : find(agentId);
     const ctx = buildContext(session, message);
@@ -144,7 +144,7 @@ export function makeRouter({ tools, docker }) {
 
   // Real streaming: chat pipes Ollama tokens; squad/deep stream {note} progress
   r.post("/chat/stream", async (req, res) => {
-    const { agentId = "grok-main", message, session = "default", mode = "chat", rounds, firstAnswer } = req.body || {};
+    const { agentId = "avrone-main", message, session = "default", mode = "chat", rounds, firstAnswer } = req.body || {};
     if (!message) return res.status(400).json({ error: "message required" });
     const agent = agentId === "team" ? dispatch(message) : find(agentId);
     const ctx = buildContext(session, message);

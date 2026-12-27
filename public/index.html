@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Grok Bot</title>
+<title>AVRONE Agent Network</title>
 <script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
 <style>
   :root {
@@ -71,7 +71,7 @@
 </head>
 <body>
 <header>
-  <h1>⚡ Grok Bot</h1>
+  <h1>⚡ AVRONE Agent Network</h1>
   <span class="dot" id="dot"></span><span id="statusTxt">connecting…</span>
   <nav>
     <button data-tab="chat" class="on">Chat</button>
@@ -92,7 +92,7 @@
     </div>
     <div id="msgs"></div>
     <div id="bar">
-      <textarea id="input" placeholder="Ask Grok Bot anything… (Enter to send, Shift+Enter for newline)"></textarea>
+      <textarea id="input" placeholder="Ask AVRONE Agent Network anything… (Enter to send, Shift+Enter for newline)"></textarea>
       <button class="btn" id="send">Send</button>
     </div>
   </div>
@@ -190,7 +190,7 @@ async function loadAgentsForChat() {
   try {
     agentsData = await api("/agents");
     const opts = [
-      ...agentsData.agents.map(a => `<option value="${a.id}">${a.id === "grok-main" ? "🎯 " : ""}${a.name}</option>`),
+      ...agentsData.agents.map(a => `<option value="${a.id}">${a.id === "avrone-main" ? "🎯 " : ""}${a.name}</option>`),
       ...agentsData.bots.map(b => `<option value="${b.id}">${b.emoji || "🤖"} ${b.name}</option>`),
       `<option value="team">🧠 Team (chief of staff routes it)</option>`
     ];
@@ -218,7 +218,7 @@ async function send() {
   $("input").value = "";
   addMsg("user", text);
   const bot = addMsg("bot", "");
-  const agentId = $("agentSel").value || "grok-main";
+  const agentId = $("agentSel").value || "avrone-main";
 
   try {
     const res = await fetch("/api/chat/stream", {

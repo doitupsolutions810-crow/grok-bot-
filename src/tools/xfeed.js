@@ -1,4 +1,4 @@
-// Grok's signature edge is live X data. Self-hosted options:
+// Authorized X API access through the live-data tools. Self-hosted options:
 //   1. Official X API v2 search (needs X_API_BEARER token)
 //   2. Fallback: the shared browser agent scraping public mirrors
 import { browserTool } from "./browser.js";

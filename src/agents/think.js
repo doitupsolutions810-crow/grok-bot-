@@ -2,7 +2,7 @@ import { LLM } from "../llm/provider.js";
 
 const llm = new LLM();
 
-// Grok's Think mode equivalent: give the model an explicit reasoning budget,
+// Two-pass reasoning mode: give the model an explicit reasoning budget,
 // then a self-critique pass before the final answer.
 export async function thinkAnswer(question, { passes = 2 } = {}) {
   let reasoning = "";

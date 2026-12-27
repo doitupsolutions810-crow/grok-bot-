@@ -23,7 +23,7 @@ def reply(text):
 def test_parse_fallbacks(monkeypatch):
     monkeypatch.setenv("AVRONE_PROVIDER", "xai")
     monkeypatch.setenv("AVRONE_LLM_API_KEY", "k")
-    monkeypatch.setenv("AVRONE_LLM_FALLBACKS", "openrouter:x-ai/grok-4,ollama:llama3.1,bogus:x")
+    monkeypatch.setenv("AVRONE_LLM_FALLBACKS", "openrouter:x-ai/avrone-4,ollama:llama3.1,bogus:x")
     monkeypatch.setenv("AVRONE_LLM_MODE", "live")
     ups = gateway.parse_upstreams(Settings())
     assert [u.provider for u in ups] == ["xai", "openrouter", "ollama"]
@@ -69,9 +69,9 @@ def test_lead_model_per_upstream(monkeypatch):
         seen["model"] = json.loads(req.content)["model"]
         return reply("ok")
 
-    g = mk({"AVRONE_PROVIDER": "xai", "AVRONE_LLM_API_KEY": "k", "AVRONE_LLM_MODEL": "grok-worker",
-            "AVRONE_LEAD_MODEL": "grok-lead"}, monkeypatch, handler)
+    g = mk({"AVRONE_PROVIDER": "xai", "AVRONE_LLM_API_KEY": "k", "AVRONE_LLM_MODEL": "avrone-worker",
+            "AVRONE_LEAD_MODEL": "avrone-lead"}, monkeypatch, handler)
     asyncio.run(g.chat([{"role": "user", "content": "hi"}], lead=True))
-    assert seen["model"] == "grok-lead"
+    assert seen["model"] == "avrone-lead"
     asyncio.run(g.chat([{"role": "user", "content": "hi"}]))
-    assert seen["model"] == "grok-worker"
+    assert seen["model"] == "avrone-worker"

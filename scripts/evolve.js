@@ -6,7 +6,7 @@
 // are skipped, never crash), counts tool calls and errors, lists the
 // recorded skills, and writes /app/data/EVOLVE.md with the next proposed
 // evolutions. CI runs it after the live tests; run it yourself with:
-//   docker compose exec grok-bot node scripts/evolve.js
+//   docker compose exec avrone-agent-network node scripts/evolve.js
 import { readdirSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 

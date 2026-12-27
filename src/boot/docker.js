@@ -94,7 +94,7 @@ async function ensureModel(model, log) {
 }
 
 async function ensureSandbox(docker, log) {
-  const name = "grok-sandbox";
+  const name = "avrone-agent-sandbox";
   const containers = await docker.listContainers({ all: true });
   const existing = containers.find(c => c.Names.includes(`/${name}`));
   if (!existing) {
@@ -102,7 +102,7 @@ async function ensureSandbox(docker, log) {
     // instead of failing the boot with a 404.
     await ensureImage(docker, "ubuntu:24.04", log);
     // Hardened sandbox: no caps, no new privileges, pids/tmp limits, and the
-    // shared grok_workspace NAMED volume (container paths don't work in Binds —
+    // shared avrone_agent_workspace NAMED volume (container paths don't work in Binds —
     // they resolve on the HOST, so we use a named volume managed by Docker).
     await docker.createContainer({
       name,
@@ -116,10 +116,10 @@ async function ensureSandbox(docker, log) {
         Memory: 512 * 1024 * 1024,
         PidsLimit: 256,
         Tmpfs: { "/tmp": "rw,noexec,nosuid,size=64m" },
-        Binds: ["grok_workspace:/workspace:rw"]
+        Binds: ["avrone_agent_workspace:/workspace:rw"]
       }
     }).then(c => c.start());
-    log(`[boot] Created hardened terminal sandbox: ${name} (workspace: grok_workspace volume)`);
+    log(`[boot] Created hardened terminal sandbox: ${name} (workspace: avrone_agent_workspace volume)`);
   } else if (existing.State !== "running") {
     await docker.getContainer(existing.Id).start().catch(() => {});
     log(`[boot] Resumed terminal sandbox: ${name}`);

@@ -46,5 +46,5 @@ export function deleteBot(id) {
 // Agents first, then bots; never null — falls back to the chief of staff.
 export function findAgent(id) {
   const { agents, bots } = loadAgents();
-  return agents[id] || bots.find(b => b.id === id || b.name === id) || agents["grok-main"] || Object.values(agents)[0];
+  return agents[id] || bots.find(b => b.id === id || b.name === id) || agents["avrone-main"] || Object.values(agents)[0];
 }

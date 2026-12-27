@@ -10,7 +10,7 @@ export const webFetchTool = {
   async run({ url, method = "GET", body }) {
     const res = await fetch(url, {
       method,
-      headers: { "user-agent": "GrokBot/1.0", "content-type": "application/json" },
+      headers: { "user-agent": "AVRONEBot/1.0", "content-type": "application/json" },
       body: method === "POST" ? body : undefined,
       signal: AbortSignal.timeout(15_000)
     });

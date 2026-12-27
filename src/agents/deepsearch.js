@@ -2,7 +2,7 @@ import { LLM } from "../llm/provider.js";
 
 const llm = new LLM();
 
-// Grok's DeepSearch equivalent: iterative browse-search synthesis with citations.
+// Iterative research and synthesis mode: iterative browse-search synthesis with citations.
 export async function deepSearch(query, browserTool, { rounds = 3 } = {}) {
   const sources = [];
   let synthesis = "";

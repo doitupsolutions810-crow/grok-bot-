@@ -7,6 +7,7 @@
 import Database from "better-sqlite3";
 import { createHash } from "node:crypto";
 import { chatRoute } from "../llm/router.js";
+import { sseStart, sseNote, sseDone } from "./sse.js";
 
 const db = new Database("/app/data/traces.db");
 db.exec(`CREATE TABLE IF NOT EXISTS tool_calls (
@@ -77,9 +78,7 @@ export function recentFeedback(limit = 5) {
   return db.prepare("SELECT id, ts, run_id, comment, good FROM feedback ORDER BY id DESC LIMIT ?").all(limit);
 }
 
-// SSE helpers are shared by orchestrated streams and ordinary streamed chat.
-export { sseStart, sseNote, sseDone } from "./sse.js";
-import { sseStart, sseNote, sseDone } from "./sse.js";
+export { sseStart, sseNote, sseDone };
 
 // Real streaming: pipe Ollama's token stream straight to the client
 export async function streamChat(res, agent, message, tools) {

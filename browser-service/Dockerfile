@@ -7,5 +7,6 @@ WORKDIR /app
 RUN npm init -y \
     && npm install --omit=dev --save-exact playwright@1.64.1
 COPY browser-service/computer.js /app/computer.js
+COPY browser-service/cdp-proxy.js /app/cdp-proxy.js
 
 CMD ["node", "/app/computer.js"]

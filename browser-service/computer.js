@@ -2,7 +2,7 @@
 const { spawn } = require("node:child_process");
 const { setTimeout: delay } = require("node:timers/promises");
 const { chromium } = require("playwright");
-const { createCdpProxy } = require("./cdp-proxy");
+const { createCdpProxy } = require("./cdp-proxy.cjs");
 
 const browserPort = Number(process.env.BROWSER_CDP_UPSTREAM_PORT || 9222);
 const proxyPort = Number(process.env.BROWSER_CDP_PORT || 3000);

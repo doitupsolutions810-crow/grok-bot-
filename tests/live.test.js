@@ -30,10 +30,14 @@ const results = [
 
   await test("LLM live tool-call: terminal", async () => {
     const res = await post("/chat", {
-      agentId: "grok-main", message: "Run `uname -a` in the sandbox and tell me the kernel version."
+      agentId: "grok-main",
+      message: "You must use the terminal tool exactly once. Call it with command `uname -s`; do not answer from prior knowledge. After the tool returns, state the operating-system name."
     }).then(j);
-    if (!/linux/i.test(res.answer)) throw new Error(res.answer);
-    return "agent really executed the command";
+    if (!/linux/i.test(res.answer || "")) throw new Error(JSON.stringify(res).slice(0, 600));
+    const traces = await fetch(`${BASE}/api/traces?limit=100`).then(j);
+    const executed = traces.find(item => item.tool === "terminal" && String(item.args).includes("uname -s"));
+    if (!executed || Number(executed.ok) !== 1) throw new Error("terminal tool execution was not recorded as successful");
+    return "agent invoked terminal; trace ledger confirms successful sandbox execution";
   }),
 
   await test("teammate CRUD round-trip", async () => {
@@ -104,9 +108,9 @@ const results = [
   await test("feedback recorded and replayable", async () => {
     const comment = `live-test feedback ${Date.now()}`;
     const fb = await post("/feedback", { comment, good: true }).then(j);
-    if (!fb.ok) throw new Error(JSON.stringify(fb));
+    if (!fb.ok || !Number.isInteger(fb.id) || fb.id <= 0) throw new Error(JSON.stringify(fb));
     const recent = await fetch(`${BASE}/api/feedback`).then(j);
-    if (!recent.some(f => f.comment === comment)) throw new Error("feedback not listed");
+    if (!recent.some(f => f.id === fb.id && f.comment === comment)) throw new Error("feedback id/comment not replayable");
     return `stored id ${fb.id} and listed`;
   })
 ];

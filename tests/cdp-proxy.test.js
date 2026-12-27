@@ -57,6 +57,46 @@ test("CDP proxy rewrites the browser WebSocket URL to its reachable authority", 
   }
 });
 
+test("CDP proxy accepts Playwright's trailing-slash version discovery request", async () => {
+  let upstreamPath = null;
+  const upstream = http.createServer((req, res) => {
+    upstreamPath = req.url;
+    const body = JSON.stringify({
+      Browser: "HeadlessChrome/test",
+      webSocketDebuggerUrl: "ws://127.0.0.1:9222/devtools/browser/trailing-slash-test"
+    });
+    res.writeHead(200, { "content-type": "application/json", "content-length": Buffer.byteLength(body) });
+    res.end(body);
+  });
+  const upstreamAddress = await listen(upstream);
+  const proxy = createCdpProxy({
+    listenHost: "127.0.0.1",
+    listenPort: 0,
+    upstreamHost: "127.0.0.1",
+    upstreamPort: upstreamAddress.port
+  });
+  try {
+    const address = await proxy.listen();
+    const response = await new Promise((resolve, reject) => {
+      const request = http.get({
+        hostname: "127.0.0.1",
+        port: address.port,
+        path: "/json/version/"
+      }, resolve);
+      request.once("error", reject);
+    });
+    assert.equal(response.statusCode, 200);
+    const chunks = [];
+    for await (const chunk of response) chunks.push(chunk);
+    const payload = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    assert.equal(upstreamPath, "/json/version");
+    assert.equal(payload.webSocketDebuggerUrl, `ws://browser:3000/devtools/browser/trailing-slash-test`);
+  } finally {
+    await proxy.close();
+    await close(upstream);
+  }
+});
+
 test("CDP proxy refuses paths outside the discovery and browser WebSocket APIs", async () => {
   const upstream = http.createServer((_req, res) => res.end("{}"));
   const upstreamAddress = await listen(upstream);

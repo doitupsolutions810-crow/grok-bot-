@@ -42,6 +42,7 @@ async function main() {
     if (!shuttingDown) {
       console.error(`[browser] Chromium exited unexpectedly (code=${code}, signal=${signal})`);
       process.exitCode = code && code !== 0 ? code : 1;
+      proxy.close().catch(error => console.error("[browser] proxy shutdown:", error.message));
     }
   });
 

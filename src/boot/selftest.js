@@ -16,8 +16,8 @@ export async function selftest({ tools, docker, log = console.log }) {
 
   await check("Terminal: real docker exec in sandbox", async () => {
     const t = tools.find(t => t.name === "terminal");
-    const r = await t.run({ command: "echo grok-sandbox-ok && uname -s" });
-    if (!r.ok || !r.stdout.includes("grok-sandbox-ok")) throw new Error(JSON.stringify(r));
+    const r = await t.run({ command: "echo avrone-agent-sandbox-ok && uname -s" });
+    if (!r.ok || !r.stdout.includes("avrone-agent-sandbox-ok")) throw new Error(JSON.stringify(r));
     return r.stdout.trim();
   });
 

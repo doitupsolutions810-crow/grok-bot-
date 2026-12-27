@@ -105,7 +105,7 @@ fi
   if [ "$FAILED" -ne 0 ]; then
     echo "**FAILURES DETECTED** — the candidate is not verified. See the FAIL lines and boot logs above."
   elif [ "$SKIPPED" -ne 0 ]; then
-    echo "**GROK BOT CORE VERIFIED / INTEGRATION PARTIAL** — core checks passed, but optional integration checks were skipped."
+    echo "**AVRONE AGENT NETWORK CORE VERIFIED / INTEGRATION PARTIAL** — core checks passed, but optional integration checks were skipped."
   else
     echo "**SYSTEM GREEN** — booted, strict self-tests passed, live tests passed, evolution report written, and AVRONE's offline suite passed. $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
   fi

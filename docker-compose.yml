@@ -60,7 +60,7 @@ services:
 
   ollama:
     image: ollama/ollama:latest
-    container_name: grok-ollama
+    container_name: avrone-ollama
     restart: unless-stopped
     volumes: [ollama_models:/root/.ollama]
     # GPU: uncomment deploy.resources.devices [driver: nvidia, count: all, capabilities: [gpu]]
@@ -69,8 +69,8 @@ services:
     build:
       context: .
       dockerfile: browser-service/Dockerfile
-    image: grok-browser:local
-    container_name: grok-browser
+    image: avrone-browser:local
+    container_name: avrone-browser
     restart: unless-stopped
     volumes:
       - browser_profile:/profile        # logins + cookies persist across restarts & bots

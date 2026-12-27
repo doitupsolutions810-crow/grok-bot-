@@ -9,7 +9,7 @@
       "model": "qwen2.5:3b"
     },
     {
-      "id": "grok-researcher",
+      "id": "avrone-researcher",
       "name": "AVRONE Researcher",
       "systemPrompt": "You research topics using the browser. Cite sources with URLs.",
       "tools": ["browser", "web.fetch"],

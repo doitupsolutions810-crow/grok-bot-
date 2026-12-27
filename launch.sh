@@ -86,5 +86,5 @@ say "Launch result"
 if [ "$AVRONE_HEALTHY" -eq 1 ]; then
   echo "SYSTEM LIVE — AVRONE http://127.0.0.1:8710 · AVRONE Agent Network http://localhost:3000 · EVOLVE.md in ./data"
 else
-  echo "GROK BOT LIVE — http://localhost:3000 · AVRONE integration is absent or degraded · EVOLVE.md in ./data"
+  echo "AVRONE AGENT NETWORK LIVE — http://localhost:3000 · AVRONE integration is absent or degraded · EVOLVE.md in ./data"
 fi

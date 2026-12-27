@@ -168,7 +168,7 @@ and logs on boot failure. Override the wait budget with
 `VERIFY_BOOT_TIMEOUT_SECONDS=7200 ./verify.sh` on slow hosts.
 
 - `SYSTEM GREEN`: boot self-tests and live tests passed, EVOLVE.md was written, and the adjacent AVRONE offline suite passed.
-- `GROK BOT CORE VERIFIED / INTEGRATION PARTIAL`: all required AVRONE Agent Network checks passed, but the AVRONE repo or Python was absent.
+- `AVRONE AGENT NETWORK CORE VERIFIED / INTEGRATION PARTIAL`: all required AVRONE Agent Network checks passed, but the AVRONE repo or Python was absent.
 - To make AVRONE mandatory, run `VERIFY_REQUIRE_AVRONE=true AVRONE_DIR=../Avrone ./verify.sh`.
 - `./launch.sh` starts AVRONE first when present and health-checks its API; it reuses the same bounded boot gate for AVRONE Agent Network. If AVRONE cannot be reached, it does not falsely claim the bridge is live. Set `LAUNCH_REQUIRE_AVRONE=true` to stop the launch when the combined bridge cannot be verified.
 

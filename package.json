@@ -9,7 +9,7 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
-    "test": "node --test tests/cdp-proxy.test.js tests/preinstall-models.test.js tests/model-order.test.js tests/sse-heartbeat.test.js",
+    "test": "node --test tests/cdp-proxy.test.js tests/preinstall-models.test.js tests/model-order.test.js tests/sse-heartbeat.test.js tests/evolve.test.js",
     "check:branding": "node scripts/check-branding.mjs"
   },
   "dependencies": {

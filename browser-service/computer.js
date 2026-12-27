@@ -1,16 +1,24 @@
-// Shared browser sidecar: persistent Chromium profile with a network-reachable CDP endpoint.
+// Shared browser sidecar: persistent Chromium profile with a narrowly proxied CDP endpoint.
 const { spawn } = require("node:child_process");
 const { setTimeout: delay } = require("node:timers/promises");
 const { chromium } = require("playwright");
+const { createCdpProxy } = require("./cdp-proxy");
 
-const port = Number(process.env.BROWSER_CDP_PORT || 3000);
-const address = process.env.BROWSER_CDP_ADDRESS || "0.0.0.0";
-const readyUrl = `http://127.0.0.1:${port}/json/version`;
+const browserPort = Number(process.env.BROWSER_CDP_UPSTREAM_PORT || 9222);
+const proxyPort = Number(process.env.BROWSER_CDP_PORT || 3000);
+const readyUrl = `http://127.0.0.1:${proxyPort}/json/version`;
 
 async function main() {
-  if (!Number.isInteger(port) || port < 1 || port > 65535) {
-    throw new Error("BROWSER_CDP_PORT must be an integer between 1 and 65535");
+  for (const [name, value] of [["BROWSER_CDP_UPSTREAM_PORT", browserPort], ["BROWSER_CDP_PORT", proxyPort]]) {
+    if (!Number.isInteger(value) || value < 1 || value > 65535) {
+      throw new Error(`${name} must be an integer between 1 and 65535`);
+    }
   }
+  if (browserPort === proxyPort) throw new Error("CDP upstream and proxy ports must differ");
+
+  const proxy = createCdpProxy({ listenHost: "0.0.0.0", listenPort: proxyPort, upstreamPort: browserPort });
+  await proxy.listen();
+  console.log(`[browser] CDP proxy listening on 0.0.0.0:${proxyPort}; Chromium remains on 127.0.0.1:${browserPort}`);
 
   const args = [
     "--headless=new",
@@ -19,18 +27,14 @@ async function main() {
     "--disable-gpu",
     "--no-first-run",
     "--no-default-browser-check",
-    `--user-data-dir=/profile`,
-    `--remote-debugging-port=${port}`,
-    `--remote-debugging-address=${address}`,
+    "--user-data-dir=/profile",
+    `--remote-debugging-port=${browserPort}`,
+    "--remote-debugging-address=127.0.0.1",
     "--remote-allow-origins=*",
     "about:blank"
   ];
 
-  const child = spawn(chromium.executablePath(), args, {
-    stdio: "inherit",
-    env: process.env
-  });
-
+  const child = spawn(chromium.executablePath(), args, { stdio: "inherit", env: process.env });
   let spawnError = null;
   let shuttingDown = false;
   child.once("error", error => { spawnError = error; });
@@ -44,6 +48,7 @@ async function main() {
   const shutdown = signal => {
     shuttingDown = true;
     if (child.exitCode === null && child.signalCode === null) child.kill(signal);
+    proxy.close().catch(error => console.error("[browser] proxy shutdown:", error.message));
   };
   process.once("SIGINT", () => shutdown("SIGINT"));
   process.once("SIGTERM", () => shutdown("SIGTERM"));
@@ -60,7 +65,7 @@ async function main() {
         const payload = await response.json();
         if (typeof payload.webSocketDebuggerUrl === "string"
             && payload.webSocketDebuggerUrl.startsWith("ws")) {
-          console.log(`[browser] CDP ready on ${address}:${port}; persistent profile at /profile`);
+          console.log(`[browser] CDP ready through proxy at 0.0.0.0:${proxyPort}; persistent profile at /profile`);
           return;
         }
       }
@@ -69,7 +74,7 @@ async function main() {
   }
 
   shutdown("SIGTERM");
-  throw new Error(`Chromium did not expose a valid CDP endpoint at ${readyUrl}`);
+  throw new Error(`Chromium did not expose a valid CDP endpoint through ${readyUrl}`);
 }
 
 main().catch(error => {

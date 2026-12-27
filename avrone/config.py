@@ -29,9 +29,9 @@ _load_dotenv(Path(os.getenv("AVRONE_ENV_FILE", ".env")))
 # name -> (base_url, default model, env var holding that provider's key)
 PROVIDERS: dict[str, tuple[str, str, str]] = {
     "openclaw": ("http://127.0.0.1:18789/v1", "openclaw", "OPENCLAW_GATEWAY_TOKEN"),
-    "xai": ("https://api.x.ai/v1", "avrone-4", "XAI_API_KEY"),
+    "xai": ("https://api.x.ai/v1", "", "XAI_API_KEY"),
     "openai": ("https://api.openai.com/v1", "gpt-4.1", "OPENAI_API_KEY"),
-    "openrouter": ("https://openrouter.ai/api/v1", "x-ai/avrone-4", "OPENROUTER_API_KEY"),
+    "openrouter": ("https://openrouter.ai/api/v1", "", "OPENROUTER_API_KEY"),
     "ollama": ("http://127.0.0.1:11434/v1", "llama3.1", ""),
     "custom": ("", "default", ""),
 }
@@ -52,7 +52,10 @@ def resolve_provider(provider: str | None, base_url: str | None = None, model: s
     if not url:
         raise ValueError("AVRONE_PROVIDER=custom needs AVRONE_LLM_BASE_URL")
     key = api_key if api_key else (env.get(key_env, "") if key_env else "")
-    return name, url, model or p_model, key
+    resolved_model = model or env.get("AVRONE_LLM_MODEL") or p_model
+    if not resolved_model:
+        raise ValueError(f"AVRONE_PROVIDER={name} requires AVRONE_LLM_MODEL or an explicit model argument")
+    return name, url, resolved_model, key
 
 
 def _env(name: str, default: str = ""):
@@ -92,7 +95,7 @@ class Settings:
     llm_retries: int = field(default_factory=_int("AVRONE_LLM_RETRIES", 3))  # total tries on 429/5xx
     llm_backoff: float = field(default_factory=_float("AVRONE_LLM_BACKOFF", 1.0))  # seconds, doubles per try
     # --- Gateway: extra providers tried in order when the primary fails ---
-    llm_fallbacks: str = field(default_factory=_env("AVRONE_LLM_FALLBACKS"))  # e.g. "openrouter:x-ai/avrone-4,ollama:llama3.1"
+    llm_fallbacks: str = field(default_factory=_env("AVRONE_LLM_FALLBACKS"))  # e.g. "openrouter:<provider-model>,ollama:llama3.1"
     breaker_threshold: int = field(default_factory=_int("AVRONE_BREAKER_THRESHOLD", 3))
     breaker_cooldown: float = field(default_factory=_float("AVRONE_BREAKER_COOLDOWN", 30))
 

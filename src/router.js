@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import {
   loadAgents, listBots, findAgent, runAgent, runOrchestrated,
   thinkAnswer, deepSearch, runSquad, runDeep,
-  governor, replay, runs, dispatch, createBot
+  governor, replay, runs, dispatch, createBot, toAgent
 } from "./agents/index.js";
 import { remember, memoryContext } from "./memory/store.js";
 import { search, ingest } from "./rag/index.js";
@@ -21,7 +21,12 @@ import { visionTool } from "./tools/vision.js";
 export function makeRouter({ tools, docker }) {
   const r = Router();
   const { agents } = loadAgents();
-  const find = id => findAgent(id) || agents["grok-main"];
+  const find = id => {
+    const found = findAgent(id) || agents["grok-main"];
+    // User-created bots are stored as roster records; the runtime needs the
+    // full agent shape (especially its generated system prompt) before chat.
+    return found && !found.systemPrompt && found.job !== undefined ? toAgent(found) : found;
+  };
 
   // Scheduled tasks execute through the live agent runtime
   setTaskRunner(async (agentId, prompt) => runAgent(find(agentId), prompt, tools));

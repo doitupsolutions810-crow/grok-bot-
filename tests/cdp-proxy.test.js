@@ -1,0 +1,74 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+const { createCdpProxy } = require("../browser-service/cdp-proxy.js");
+
+function listen(server) {
+  return new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      server.off("error", reject);
+      resolve(server.address());
+    });
+  });
+}
+
+function close(server) {
+  return new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+}
+
+test("CDP proxy rewrites the browser WebSocket URL to its reachable authority", async () => {
+  const upstream = http.createServer((req, res) => {
+    assert.equal(req.url, "/json/version");
+    assert.equal(req.headers["accept-encoding"], "identity");
+    const body = JSON.stringify({
+      Browser: "HeadlessChrome/test",
+      webSocketDebuggerUrl: "ws://127.0.0.1:9222/devtools/browser/test-id"
+    });
+    res.writeHead(200, { "content-type": "application/json", "content-length": Buffer.byteLength(body) });
+    res.end(body);
+  });
+  const upstreamAddress = await listen(upstream);
+  const proxy = createCdpProxy({
+    listenHost: "127.0.0.1",
+    listenPort: 0,
+    upstreamHost: "127.0.0.1",
+    upstreamPort: upstreamAddress.port
+  });
+  try {
+    const address = await proxy.listen();
+    const response = await fetch(`http://127.0.0.1:${address.port}/json/version`, {
+      headers: { host: `browser.test:${address.port}` }
+    });
+    assert.equal(response.status, 200);
+    const payload = await response.json();
+    assert.equal(payload.webSocketDebuggerUrl, `ws://browser.test:${address.port}/devtools/browser/test-id`);
+    assert.equal(payload.Browser, "HeadlessChrome/test");
+  } finally {
+    await proxy.close();
+    await close(upstream);
+  }
+});
+
+test("CDP proxy refuses paths outside the discovery and browser WebSocket APIs", async () => {
+  const upstream = http.createServer((_req, res) => res.end("{}"));
+  const upstreamAddress = await listen(upstream);
+  const proxy = createCdpProxy({
+    listenHost: "127.0.0.1",
+    listenPort: 0,
+    upstreamHost: "127.0.0.1",
+    upstreamPort: upstreamAddress.port
+  });
+  try {
+    const address = await proxy.listen();
+    const response = await fetch(`http://127.0.0.1:${address.port}/etc/passwd`);
+    assert.equal(response.status, 404);
+    assert.equal(await response.text(), "not found");
+  } finally {
+    await proxy.close();
+    await close(upstream);
+  }
+});

@@ -1,6 +1,6 @@
 name: live-tests
 on:
-  push: { branches: [main] }
+  push: { branches: [main, "fix/browser-cdp-network-proxy"] }
   pull_request:
   workflow_dispatch:
 

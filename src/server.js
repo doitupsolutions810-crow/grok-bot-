@@ -97,7 +97,7 @@ async function main() {
   if (!apiToken) console.warn("[auth] API_AUTH=off: the control API is open to anyone who can reach this port");
   app.use("/api", apiAuth({ token: apiToken, extra: hasSession }));
   app.use("/api", makeRouter({ tools, docker }));
-  // Grok Bot as an MCP server (off unless MCP_TOKEN is set)
+  // AVRONE Agent Network as an MCP server (off unless MCP_TOKEN is set)
   app.all("/mcp", mcpHandler({ getAgent, listAgents, runAgent, tools, knowledge: teamKnowledge }));
   app.get("/api/status", (req, res) => res.json({
     ready: test.ok, degraded: !test.ok, tools: tools.map(t => t.name), selftest: test.results
@@ -114,7 +114,7 @@ async function main() {
   const resumed = research.init({ runAgent, tools, getAgent });
   if (resumed) console.log(`[boot] resumed ${resumed} research environment(s)`);
 
-  app.listen(PORT, () => console.log(`[boot] Grok Bot fully live on :${PORT}`));
+  app.listen(PORT, () => console.log(`[boot] AVRONE Agent Network fully live on :${PORT}`));
 }
 
 main().catch(err => { console.error("[boot] fatal:", err); process.exit(1); });

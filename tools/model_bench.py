@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Live model bench for AVRONE / Grok Bot agent orchestration.
+"""Live model bench for AVRONE Agent Network orchestration.
 
 No mocks: every score comes from real chat calls against a live Ollama server
 (OpenAI-compatible /v1/chat/completions) and the `shell` tool REALLY executes

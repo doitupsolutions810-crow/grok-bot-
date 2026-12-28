@@ -1,5 +1,5 @@
-// Grok Bot as an MCP server: the reach goes both ways. Any MCP client (Claude Desktop, Cursor,
-// another agent stack, another Grok Bot) can talk to the team at POST /mcp (Streamable HTTP,
+// AVRONE Agent Network as an MCP server: the reach goes both ways. Any MCP client (Claude Desktop, Cursor,
+// another agent stack, another agent network) can talk to the team at POST /mcp (Streamable HTTP,
 // stateless JSON). It is OFF unless MCP_TOKEN is set, and every request must carry
 // "Authorization: Bearer <MCP_TOKEN>": this surface runs agents with real tools.
 //
@@ -71,7 +71,7 @@ export function mcpHandler(deps) {
     if (!process.env.MCP_TOKEN) return res.status(503).json({ error: "the MCP endpoint is off: set MCP_TOKEN to enable it" });
     if (!tokenOk(req.headers.authorization)) return res.status(401).json({ error: "unauthorized" });
     if (req.method !== "POST") return res.status(405).set("Allow", "POST").json({ error: "stateless MCP endpoint: POST only" });
-    const server = new Server({ name: "grok-bot", version: "1.0.0" }, { capabilities: { tools: {} } });
+    const server = new Server({ name: "avrone-agent-network", version: "1.0.0" }, { capabilities: { tools: {} } });
     server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TOOLS }));
     server.setRequestHandler(CallToolRequestSchema, async r => callTool(r.params.name, r.params.arguments, deps));
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });

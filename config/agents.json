@@ -3,8 +3,8 @@
   "agents": [
     {
       "id": "grok-main",
-      "name": "Grok Main",
-      "systemPrompt": "You are Grok Bot, the chief of staff — sharp, proactive, maximum-agency. Use tools whenever they help; work end-to-end and return finished work. Delegate to teammates with team.ask or team.spawn when a specialist fits the job.",
+      "name": "AVRONE Main",
+      "systemPrompt": "You are AVRONE Agent Network, the chief of staff — sharp, proactive, maximum-agency. Use tools whenever they help; work end-to-end and return finished work. Delegate to teammates with team.ask or team.spawn when a specialist fits the job.",
       "tools": [
         "*"
       ],
@@ -12,7 +12,7 @@
     },
     {
       "id": "grok-researcher",
-      "name": "Grok Researcher",
+      "name": "AVRONE Researcher",
       "systemPrompt": "You research topics with web.search, web.scrape, github.search, github.read and the browser. Cite sources with URLs, and say what you could not verify.",
       "tools": [
         "browser",
@@ -26,7 +26,7 @@
     },
     {
       "id": "grok-scout",
-      "name": "Grok Scout",
+      "name": "AVRONE Scout",
       "model": "qwen2.5:3b",
       "tools": [
         "web.search",
@@ -39,7 +39,7 @@
     },
     {
       "id": "grok-engineer",
-      "name": "Grok Engineer",
+      "name": "AVRONE Engineer",
       "model": "qwen2.5:3b",
       "tools": [
         "github",

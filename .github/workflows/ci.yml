@@ -25,7 +25,21 @@ jobs:
           docker compose --profile full config --quiet
       - name: Verify Docker API network isolation and loopback binding
         run: |
-          docker compose --profile full config --format json | python -c 'import json,sys; c=json.load(sys.stdin); s=c["services"]; nets=lambda n:set(s[n].get("networks",{})); assert nets("socket-proxy")=={"docker-control"}, nets("socket-proxy"); assert not s["socket-proxy"].get("ports"), s["socket-proxy"].get("ports"); assert nets("grok-bot")=={"default","docker-control"}, nets("grok-bot"); sidecars=("browser","ollama","whisper","piper","comfyui"); [(_ for _ in ()).throw(AssertionError((n,nets(n)))) for n in sidecars if "docker-control" in nets(n)]; assert c["networks"]["docker-control"].get("internal") is True; ports=s["grok-bot"]["ports"]; assert len(ports)==1 and ports[0].get("host_ip")=="127.0.0.1", ports; print("Docker API isolation, no proxy host port, full-profile sidecar separation, and loopback publishing verified")'
+          docker compose --profile full config --format json | python -c '
+          import json, sys
+          config = json.load(sys.stdin)
+          services = config["services"]
+          networks = lambda name: set(services[name].get("networks", {}))
+          assert networks("socket-proxy") == {"docker-control"}, networks("socket-proxy")
+          assert not services["socket-proxy"].get("ports"), services["socket-proxy"].get("ports")
+          assert networks("grok-bot") == {"default", "docker-control"}, networks("grok-bot")
+          for sidecar in ("browser", "ollama", "whisper", "piper", "comfyui"):
+              assert "docker-control" not in networks(sidecar), (sidecar, networks(sidecar))
+          assert config["networks"]["docker-control"].get("internal") is True
+          ports = services["grok-bot"]["ports"]
+          assert len(ports) == 1 and ports[0].get("host_ip") == "127.0.0.1", ports
+          print("Docker API isolation, no proxy host port, full-profile sidecar separation, and loopback publishing verified")
+          '
   unit:
     runs-on: ubuntu-24.04
     timeout-minutes: 15

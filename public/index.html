@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Grok Bot</title>
+<title>AVRONE Agent Network</title>
 <script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
 <style>
   :root {
@@ -158,7 +158,7 @@
       return t ? { ...o, headers: { ...(o.headers || {}), authorization: `Bearer ${t}` } } : o; };
     let res = await raw(url, isApi ? withTok() : o);
     if (isApi && res.status === 401) {
-      const t = prompt("Grok Bot API token (from the server log, or your API_TOKEN):");
+      const t = prompt("AVRONE Agent Network API token (from the server log, or your API_TOKEN):");
       if (t) { localStorage.setItem("grokbot.apiToken", t.trim()); res = await raw(url, withTok()); }
     }
     return res;

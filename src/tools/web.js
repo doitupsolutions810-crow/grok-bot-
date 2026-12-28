@@ -20,7 +20,7 @@ export const webFetchTool = {
     try {
       ({ res } = await guardedFetch(u, {
         method,
-        headers: { "user-agent": "GrokBot/1.0", "content-type": "application/json" },
+        headers: { "user-agent": "AVRONEAgentNetwork/1.0", "content-type": "application/json" },
         body: method === "POST" ? body : undefined
       }));
     } catch (e) { return { error: e.message }; }

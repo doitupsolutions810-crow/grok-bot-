@@ -1,5 +1,5 @@
 #!/bin/sh
-# Sequential launch for the combined AVRONE + Grok Bot system.
+# Sequential launch for the combined AVRONE runtime and AVRONE Agent Network system.
 # Docker first-boot verification uses the same bounded, crash-aware boot gate
 # as verify.sh. Missing AVRONE remains an explicit degraded mode, never a false claim.
 set -eu
@@ -17,7 +17,7 @@ docker compose version >/dev/null 2>&1 || { echo "Docker Compose v2 is required"
 docker info >/dev/null 2>&1 || { echo "Cannot access the Docker daemon; check that Docker is running and this user has permission."; exit 1; }
 
 # AVRONE runs on the host, so host Ollama models (if used) are separate from
-# the Compose-managed Ollama volume used by Grok Bot. Pull them only for AVRONE.
+# the Compose-managed Ollama volume used by AVRONE Agent Network. Pull them only for AVRONE.
 if [ -d "$AVRONE_DIR" ] && command -v ollama >/dev/null 2>&1; then
   for model in qwen2.5:3b nomic-embed-text; do
     if ! ollama list 2>/dev/null | grep -Fq "$model"; then
@@ -56,22 +56,22 @@ if [ -d "$AVRONE_DIR" ]; then
         echo "Combined-system launch blocked by AVRONE health gate."
         exit 1
       fi
-      echo "WARNING: continuing in Grok Bot-only mode; do not claim the bridge is live."
+      echo "WARNING: continuing in AVRONE Agent Network-only mode; do not claim the bridge is live."
     fi
   elif [ "$LAUNCH_REQUIRE_AVRONE" = "true" ] || [ "$LAUNCH_REQUIRE_AVRONE" = "1" ]; then
     echo "python3 is required for the requested AVRONE integration."
     exit 1
   else
-    echo "NOTE: python3 not found — AVRONE skipped; continuing in Grok Bot-only mode."
+    echo "NOTE: python3 not found — AVRONE skipped; continuing in AVRONE Agent Network-only mode."
   fi
 elif [ "$LAUNCH_REQUIRE_AVRONE" = "true" ] || [ "$LAUNCH_REQUIRE_AVRONE" = "1" ]; then
   echo "AVRONE_DIR=$AVRONE_DIR was not found and LAUNCH_REQUIRE_AVRONE is enabled."
   exit 1
 else
-  echo "NOTE: AVRONE_DIR=$AVRONE_DIR not found — continuing in Grok Bot-only mode."
+  echo "NOTE: AVRONE_DIR=$AVRONE_DIR not found — continuing in AVRONE Agent Network-only mode."
 fi
 
-say "2. Grok Bot (full profile; strict live self-tests gate readiness)"
+say "2. AVRONE Agent Network (full profile; strict live self-tests gate readiness)"
 [ -f .env ] || cp .env.full .env
 docker compose --profile full up -d --build
 ./scripts/wait-boot.sh "$VERIFY_BOOT_TIMEOUT_SECONDS"
@@ -84,7 +84,7 @@ docker compose exec -T grok-bot node scripts/evolve.js
 
 say "Launch result"
 if [ "$AVRONE_HEALTHY" -eq 1 ]; then
-  echo "SYSTEM LIVE — AVRONE http://127.0.0.1:8710 · Grok Bot http://localhost:3000 · EVOLVE.md in ./data"
+  echo "SYSTEM LIVE — AVRONE http://127.0.0.1:8710 · AVRONE Agent Network http://localhost:3000 · EVOLVE.md in ./data"
 else
   echo "GROK BOT LIVE — http://localhost:3000 · AVRONE integration is absent or degraded · EVOLVE.md in ./data"
 fi

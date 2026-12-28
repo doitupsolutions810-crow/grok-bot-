@@ -30,7 +30,7 @@ async function connectServer(id, cfg) {
     ? new StreamableHTTPClientTransport(new URL(cfg.url), cfg.tokenEnv && process.env[cfg.tokenEnv]
         ? { requestInit: { headers: { Authorization: `Bearer ${process.env[cfg.tokenEnv]}` } } } : {})
     : new StdioClientTransport({ command: cfg.command, args: cfg.args });
-  const client = new Client({ name: `grok-bot-${id}`, version: "1.0.0" });
+  const client = new Client({ name: `avrone-agent-network-${id}`, version: "1.0.0" });
   await client.connect(transport);
   const { tools: mcpTools } = await client.listTools();
   return mcpTools.map(t => ({

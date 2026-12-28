@@ -37,7 +37,7 @@ export async function warmEmbedding(ollama, model = process.env.EMBED_MODEL || "
   const response = await fetchImpl(`${ollama}/api/embeddings`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ model, prompt: "Grok Bot startup embedding readiness check." }),
+    body: JSON.stringify({ model, prompt: "AVRONE Agent Network startup embedding readiness check." }),
     signal: AbortSignal.timeout(ragEmbeddingTimeoutMs())
   });
   const payload = await response.json().catch(() => ({}));

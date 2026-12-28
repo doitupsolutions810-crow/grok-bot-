@@ -1,5 +1,5 @@
 #!/bin/sh
-# Local, GitHub-independent verification for the self-hosted Grok Bot stack.
+# Local, GitHub-independent verification for the self-hosted AVRONE Agent Network stack.
 # .env.full enables vision; first boot may pull several GB, so the default boot
 # gate is 60 minutes. Increase VERIFY_BOOT_TIMEOUT_SECONDS for slow hosts.
 set -u

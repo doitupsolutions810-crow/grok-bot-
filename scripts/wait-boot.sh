@@ -17,7 +17,7 @@ fail_with_logs() {
   echo "--- compose status ---"
   docker compose ps -a 2>&1 || true
   echo ""
-  echo "--- grok-bot logs (last 200 lines) ---"
+  echo "--- AVRONE Agent Network logs (last 200 lines) ---"
   docker compose logs --tail 200 grok-bot 2>&1 || true
   return 1
 }

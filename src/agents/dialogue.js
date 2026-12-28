@@ -488,7 +488,7 @@ export const GROUNDING =
   "/mcp is the MCP endpoint. Call self.api to test those routes yourself (it adds the token; web.fetch cannot). It has no user logins, accounts, passwords or databases, and it runs no mysql, " +
   "redis or nginx. Your node runs only the services you started with node.service; call node.service list " +
   "before naming one. Name only tools you were given, and prefer a test you can run this turn. " +
-  "\"Edge case\" means an unusual input or failure in Grok Bot itself, never the Microsoft Edge browser or " +
+  "\"Edge case\" means an unusual input or failure in AVRONE Agent Network itself, never the Microsoft Edge browser or " +
   "another product a web search happens to return.";
 
 // CI 50355690339: web.search "edge cases" returned Microsoft Edge pages and the council adopted "the
@@ -561,7 +561,7 @@ export async function council({ topic, agents, rounds = 1, runAgent, tools, getA
       text = dropSelfAddress(ownTurn(text, roster), a);
       if (!String(text ?? "").trim() || emptyAgreement(text) || offTopic(text)) {
         const why = offTopic(text)
-          ? "Your reply was about another product (such as the Microsoft Edge browser) instead of Grok Bot."
+          ? "Your reply was about another product (such as the Microsoft Edge browser) instead of AVRONE Agent Network."
           : String(text ?? "").trim() ? "Your reply only agreed with your teammates and added nothing."
           : "You did not write a reply.";
         try {

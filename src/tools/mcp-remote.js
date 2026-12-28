@@ -26,7 +26,7 @@ export async function connect(raw, { fetchImpl = guardedFetchLike, check = asser
     const [old] = [...clients.entries()].sort((a, b) => a[1].at - b[1].at);
     clients.delete(old[0]); old[1].client.close?.().catch?.(() => {});
   }
-  const client = new Client({ name: "grok-bot-agent", version: "1.0.0" });
+  const client = new Client({ name: "avrone-agent-network-agent", version: "1.0.0" });
   const transport = new StreamableHTTPClientTransport(new URL(url), { fetch: fetchImpl });
   await timeout(client.connect(transport), TIMEOUT_MS(), "MCP handshake");
   clients.set(url, { client, at: Date.now() });
@@ -35,7 +35,7 @@ export async function connect(raw, { fetchImpl = guardedFetchLike, check = asser
 
 const textOf = content => (Array.isArray(content) ? content : []).map(c => c?.text ?? (c?.type ? `[${c.type}]` : "")).filter(Boolean).join("\n").slice(0, 20_000);
 
-// CI 50160417872: grok-main tried mcp.example.com, got the placeholder refusal, and the council then spent
+// CI 50160417872: the primary agent tried mcp.example.com, got the placeholder refusal, and the council then spent
 // its turns asking each other to web.search for "a real MCP server URL". Say where real MCP reach is:
 // servers the owner configured (MCP_REMOTE_SERVERS, comma-separated) and the agent's own node (node.mcp).
 export function knownServers() {

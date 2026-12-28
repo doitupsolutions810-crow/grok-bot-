@@ -6,7 +6,7 @@
 // All outbound traffic goes through netguard: public internet only, every redirect re-checked.
 import { guardedFetch } from "./netguard.js";
 
-const UA = "GrokBot/1.0 (+research)";
+const UA = "AVRONEAgentNetwork/1.0 (+research)";
 const MAX_BODY = 2_000_000;
 
 async function readCapped(res, max = MAX_BODY) {

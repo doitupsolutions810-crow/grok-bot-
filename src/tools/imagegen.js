@@ -23,7 +23,7 @@ export const imagegenTool = {
       "6": { class_type: "CLIPTextEncode", inputs: { text: prompt, clip: ["4", 1] } },
       "7": { class_type: "CLIPTextEncode", inputs: { text: negative || "low quality, watermark", clip: ["4", 1] } },
       "8": { class_type: "VAEDecode", inputs: { samples: ["3", 0], vae: ["4", 2] } },
-      "9": { class_type: "SaveImage", inputs: { filename_prefix: "grokbot", images: ["8", 0] } }
+      "9": { class_type: "SaveImage", inputs: { filename_prefix: "avrone", images: ["8", 0] } }
     };
     const queued = await fetch(`${base}/prompt`, {
       method: "POST", headers: { "content-type": "application/json" },

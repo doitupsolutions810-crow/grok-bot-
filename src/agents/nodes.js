@@ -305,5 +305,5 @@ export function mcpServersResult(agent) {
   if (servers.length) return { servers };
   return { servers: [], hint: "No MCP servers are configured for you, which is a valid result to report. Do not search " +
     "the web for outside MCP servers. To test this system's MCP reach, call mcp.remote (it lists the servers the owner " +
-    "allowed in MCP_REMOTE_SERVERS) or test Grok Bot's own endpoints; an owner adds servers to your node through your agent's mcp config." };
+    "allowed in MCP_REMOTE_SERVERS) or test AVRONE Agent Network's own endpoints; an owner adds servers to your node through your agent's mcp config." };
 }

@@ -1,4 +1,4 @@
-// self.api: an agent's way to test this Grok Bot's own HTTP API.
+// self.api: an agent's way to test this AVRONE Agent Network HTTP API.
 // Seen live (CI 50590446129): agents tried to edge-test /chat with web.fetch and node.mcp, and the /api token
 // check refused them ("The authentication attempt to the /chat endpoint failed due to a server requirement.").
 // This tool calls 127.0.0.1 with the token added server-side. The token never reaches the agent.
@@ -34,7 +34,7 @@ export function selfApiTool({ base, token, fetchImpl = (...a) => fetch(...a) } =
   };
   return {
     name: "self.api",
-    description: "Call this Grok Bot's own HTTP API (/api/...) to test it. The token is added for you. " +
+    description: "Call this AVRONE Agent Network HTTP API (/api/...) to test it. The token is added for you. " +
       "GET, HEAD and OPTIONS work on any path; POST only on " + postAllowed().join(", ") + ". " +
       "Other methods are sent only where the path does not serve them, to check the 405 answer. " +
       "Returns the status, the Allow header and the body.",

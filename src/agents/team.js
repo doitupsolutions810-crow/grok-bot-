@@ -25,7 +25,7 @@ export function createBot({ name, job, instructions, tools, model, mode, review,
   return bot;
 }
 
-// Chief-of-staff: pick the best-matching specialist by job overlap, else grok-main
+// Chief-of-staff: pick the best-matching specialist by job overlap, else the legacy grok-main ID
 export function dispatch(task) {
   const bots = listBots();
   // whole-word matching ("test" no longer matches "latest"), unicode-aware, and a teammate's
@@ -39,7 +39,7 @@ export function dispatch(task) {
     if (score > best.score) best = { bot: b, score };
   }
   return best.score > 0 ? toAgent(best.bot)
-    : { id: "grok-main", name: "Grok Main", systemPrompt: "You are Grok Bot, the chief of staff. Handle this end-to-end.", tools: ["*"], mode: "chat", review: false };
+    : { id: "grok-main", name: "AVRONE Main", systemPrompt: "You are AVRONE Agent Network, the chief of staff. Handle this end-to-end.", tools: ["*"], mode: "chat", review: false };
 }
 
 // Bot-to-bot messaging on the shared computer

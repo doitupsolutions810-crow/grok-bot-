@@ -154,3 +154,46 @@ test("Chromium endpoint URL validation accepts only local browser DevTools endpo
     "wss://127.0.0.1:9222/devtools/browser/abc"
   ]) assert.throws(() => parseBrowserWsUrl(value, 9222));
 });
+
+
+test("CDP proxy refuses WebSocket paths other than the current browser endpoint", async () => {
+  let upstreamUpgrade = false;
+  const upstream = http.createServer();
+  upstream.on("upgrade", (_request, socket) => {
+    upstreamUpgrade = true;
+    socket.destroy();
+  });
+  const upstreamAddress = await listen(upstream);
+  const proxy = createCdpProxy({
+    listenHost: "127.0.0.1", listenPort: 0,
+    upstreamPort: upstreamAddress.port, browserWsPath: "/devtools/browser/allowed-id"
+  });
+  let client;
+  try {
+    const address = await proxy.listen();
+    client = net.connect(address.port, "127.0.0.1");
+    const response = await new Promise((resolve, reject) => {
+      let text = "";
+      client.once("error", reject);
+      client.on("data", chunk => {
+        text += chunk.toString("utf8");
+        if (text.includes("\\r\\n\\r\\n")) resolve(text);
+      });
+      client.once("connect", () => client.write([
+        "GET /devtools/page/not-allowed HTTP/1.1",
+        "Host: browser:3000",
+        "Connection: Upgrade",
+        "Upgrade: websocket",
+        "Sec-WebSocket-Version: 13",
+        "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==",
+        "", ""
+      ].join("\\r\\n")));
+    });
+    assert.match(response, /^HTTP\\/1\\.1 404/);
+    assert.equal(upstreamUpgrade, false);
+  } finally {
+    client?.destroy();
+    await proxy.close();
+    await close(upstream);
+  }
+});

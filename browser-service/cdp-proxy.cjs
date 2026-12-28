@@ -34,12 +34,11 @@ function hasUpgradeToken(value) {
 function writeHttpError(socket, status, message) {
   if (socket.destroyed) return;
   const body = Buffer.from(message, "utf8");
-  socket.end(
+  const headers = Buffer.from(
     `HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: ${body.length}\r\n\r\n`,
-    "utf8",
-    () => {}
+    "utf8"
   );
-  if (!socket.destroyed) socket.end(body);
+  socket.end(Buffer.concat([headers, body]));
 }
 
 function createCdpProxy({

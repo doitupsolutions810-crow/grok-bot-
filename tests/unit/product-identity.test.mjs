@@ -26,7 +26,7 @@ test("branding migration retains explicit compatibility identifiers", async () =
     read("../../.env.example"),
     read("../../public/index.html")
   ]);
-  assert.match(readme, /legacy service\/container key `grok-bot`/);
+  assert.match(readme, /existing Docker Compose service\/container key: `grok-bot`/);
   assert.match(compose, /^  grok-bot:/m);
   assert.match(agents, /"id": "grok-main"/);
   assert.match(env, /^GROK_SQUAD_N=/m);

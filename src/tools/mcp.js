@@ -23,7 +23,7 @@ export async function loadMCPTools(serverConfigs) {
 
 async function connectServer(id, cfg) {
   const transport = new StdioClientTransport({ command: cfg.command, args: cfg.args });
-  const client = new Client({ name: `grok-bot-${id}`, version: "1.0.0" });
+  const client = new Client({ name: `avrone-agent-network-${id}`, version: "1.0.0" });
   await client.connect(transport);
   const { tools: mcpTools } = await client.listTools();
   return mcpTools.map(t => ({

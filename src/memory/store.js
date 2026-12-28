@@ -16,7 +16,7 @@ db.exec(`
 export async function remember(session, role, content) {
   db.prepare("INSERT INTO messages (session, role, content, ts) VALUES (?,?,?,datetime('now'))")
     .run(session, role, content);
-  // Rolling summary: compact old context each turn (Grok-style "remembers past chats")
+  // Rolling summary: compact old context each turn (persistent conversational memory)
   const count = db.prepare("SELECT COUNT(*) c FROM messages WHERE session=?").get(session).c;
   if (count % 20 === 0) {
     const prior = db.prepare("SELECT summary FROM summaries WHERE session=?").get(session)?.summary || "";

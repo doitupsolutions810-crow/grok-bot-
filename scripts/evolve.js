@@ -6,7 +6,7 @@
 // are skipped, never crash), counts tool calls and errors, lists the
 // recorded skills, and writes /app/data/EVOLVE.md with the next proposed
 // evolutions. CI runs it after the live tests; run it yourself with:
-//   docker compose exec grok-bot node scripts/evolve.js
+//   docker compose exec avrone-agent-network node scripts/evolve.js
 import { readdirSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 
@@ -60,6 +60,10 @@ function propose(stats, skills) {
   const p = [];
   if (stats.errors > 0) {
     p.push(`- ${stats.errors} error events recorded — replay the failing flows and fix the top erroring tool first.`);
+  }
+  const emptyReplies = stats.byKind["agent.empty_reply"] || 0;
+  if (emptyReplies > 0) {
+    p.push(`- ${emptyReplies} empty agent reply event(s) recorded — inspect model response quality and verify the existing one-turn recovery path resolves them; alert on repeated empties or missing final answers.`);
   }
   for (const [tool, n] of top(stats.toolCalls, 3)) {
     p.push(`- \`${tool}\` is the most-used tool (${n} calls) — teach a skill that makes its common flow one call.`);

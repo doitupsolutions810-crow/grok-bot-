@@ -61,6 +61,7 @@ services:
       - ./data/images:/output                 # generated images (served by /api/images)
       - ./skills:/app/skills:ro               # SKILL.md playbooks
     depends_on: [ollama, browser, socket-proxy]
+    networks: [default, browser_cdp]
 
   ollama:
     image: ollama/ollama:latest
@@ -78,6 +79,7 @@ services:
     restart: unless-stopped
     volumes:
       - browser_profile:/profile        # logins + cookies persist across restarts & bots
+    networks: [browser_cdp]
 
   whisper:
     image: onerahmet/whisper-asr-webservice:latest
@@ -99,6 +101,10 @@ services:
     volumes:
       - comfyui_models:/home/user/comfyui/models
       - ./data/images:/output
+
+networks:
+  browser_cdp:
+    driver: bridge
 
 volumes:
   ollama_models:

@@ -21,7 +21,7 @@ function ramp(v, lo, hi) {
 }
 
 export const governor = {
-  enabled: process.env.GROK_GOVERNOR !== "false",
+  enabled: process.env.AVRONE_GOVERNOR !== "false",
 
   sensors() {
     let load = 0.05;
@@ -53,7 +53,7 @@ export const governor = {
       thermal = Number.isFinite(maxC) ? maxC : null;
     } catch { thermal = null; }
 
-    const thermalMax = num("GROK_THERMAL_MAX_C", 80);
+    const thermalMax = num("AVRONE_THERMAL_MAX_C", 80);
     return {
       load,                                    // fraction of one CPU of capacity
       mem,                                     // fraction used
@@ -64,7 +64,7 @@ export const governor = {
 
   factors() {
     const s = this.sensors();
-    const thermalMax = num("GROK_THERMAL_MAX_C", 80);
+    const thermalMax = num("AVRONE_THERMAL_MAX_C", 80);
     return {
       load: ramp(s.load, 0.70, 1.00),
       mem: ramp(s.mem, 0.80, 0.97),
@@ -87,13 +87,13 @@ export const governor = {
   },
 
   target() {
-    const floor = Math.max(1, num("GROK_MIN_PARALLEL", 1));
-    const max = Math.max(floor, num("GROK_MAX_PARALLEL", 4));
+    const floor = Math.max(1, num("AVRONE_MIN_PARALLEL", 1));
+    const max = Math.max(floor, num("AVRONE_MAX_PARALLEL", 4));
     if (!this.enabled) return max;
     const w = this.worst();
     let t = floor + Math.round((max - floor) * w);
     t = Math.max(1, Math.min(max, t));
-    const want = Number(process.env.GROK_WANT_PARALLEL);
+    const want = Number(process.env.AVRONE_WANT_PARALLEL);
     if (Number.isFinite(want) && want > 0) t = Math.min(t, Math.floor(want));
     return t;
   },
@@ -102,7 +102,7 @@ export const governor = {
     return {
       state: this.state(),
       target: this.target(),
-      max: Math.max(1, num("GROK_MAX_PARALLEL", 4)),
+      max: Math.max(1, num("AVRONE_MAX_PARALLEL", 4)),
       sensors: this.factors(),
       raw: this.sensors(),
       enabled: this.enabled

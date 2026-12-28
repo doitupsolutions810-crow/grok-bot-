@@ -1,4 +1,4 @@
-// The concluding system bridge: Grok Bot agents delegate whole tasks to the
+// The concluding system bridge: AVRONE Agent Network agents delegate whole tasks to the
 // AVRONE system. AVRONE runs its own squad (plan → parallel workers with real
 // tools → lead merge; mode "deep" adds adversarial review waves) and returns
 // one merged answer. No new code on the AVRONE side — this calls its plain

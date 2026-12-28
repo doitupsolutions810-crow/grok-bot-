@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 
-// Runs commands inside the grok-sandbox container via `docker exec`.
+// Runs commands inside the avrone-agent-sandbox container via `docker exec`.
 // Personal terminal: feels like the host, safely isolated in a container.
 // Each agent gets its own persistent home (/workspace/agents/<id>) so
 // parallel workers never trample each other's files.
@@ -15,7 +15,7 @@ export const terminalTool = {
     required: ["command"]
   },
   async run({ command }, ctx) {
-    const container = (process.env.ALLOWED_TERMINAL_CONTAINERS || "grok-sandbox").split(",")[0].trim();
+    const container = (process.env.ALLOWED_TERMINAL_CONTAINERS || "avrone-agent-sandbox").split(",")[0].trim();
     const slug = String(ctx?.agent || "main").toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 32) || "main";
     const home = `/workspace/agents/${slug}`;
     const wrapped = `mkdir -p ${home} && cd ${home} && ${command}`;

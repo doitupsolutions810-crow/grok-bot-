@@ -8,7 +8,7 @@ export function startXTrigger(onTask) {
   const poll = async () => {
     const token = process.env.X_API_BEARER;
     if (!token) return;
-    const me = process.env.X_ACCOUNT || "grok_bot";
+    const me = process.env.X_ACCOUNT || "avrone_agent_network";
     try {
       const r = await fetch(`https://api.x.com/2/tweets/search/recent?query=@${me}&max_results=10`, {
         headers: { authorization: `Bearer ${token}` }

@@ -1,13 +1,16 @@
 {
-  "name": "grok-bot",
+  "name": "avrone-agent-network",
   "version": "1.1.0",
   "type": "module",
   "main": "src/server.js",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
-    "test": "node --test tests/*.test.js"
+    "test": "node --test tests/cdp-proxy.test.js tests/preinstall-models.test.js tests/model-order.test.js tests/sse-heartbeat.test.js tests/evolve.test.js tests/agent-empty-reply.test.js",
+    "check:branding": "node scripts/check-branding.mjs"
   },
   "dependencies": {
     "dockerode": "^5.0.1",

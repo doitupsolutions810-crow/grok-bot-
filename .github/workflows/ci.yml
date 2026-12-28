@@ -1,6 +1,7 @@
+# Live browser/CDP regression gate for the isolated repair branch.
 name: live-tests
 on:
-  push: { branches: [main] }
+  push: { branches: [main, "fix/browser-cdp-network-proxy"] }
   pull_request:
   workflow_dispatch:
 
@@ -24,8 +25,15 @@ jobs:
       LLM_MODEL: qwen2.5:3b
       MODELS_REQUIRED: qwen2.5:3b,nomic-embed-text
       BOOT_STRICT: "true"
+      # Keep concurrent Qwen calls within hosted CPU-runner capacity while
+      # still exercising two real workers in the squad integration test.
+      AVRONE_MAX_PARALLEL: "2"
+      AVRONE_SQUAD_N: "2"
     steps:
       - uses: actions/checkout@v4
+
+      - name: Reject retired product-brand references
+        run: node scripts/check-branding.mjs
 
       - name: Config compatibility check (core + full profile)
         run: |

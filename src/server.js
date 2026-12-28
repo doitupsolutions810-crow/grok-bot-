@@ -76,7 +76,7 @@ async function main() {
   }));
   app.use(express.static("public"));       // web console (public/index.html)
 
-  app.listen(PORT, () => console.log(`[boot] Grok Bot fully live on :${PORT}`));
+  app.listen(PORT, () => console.log(`[boot] AVRONE Agent Network fully live on :${PORT}`));
 }
 
 main().catch(err => { console.error("[boot] fatal:", err); process.exit(1); });

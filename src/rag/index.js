@@ -24,7 +24,7 @@ const cos = (a, b) => {
   return d / (Math.sqrt(na) * Math.sqrt(nb));
 };
 
-// Grok API's "Files + Collections" equivalent, fully self-hosted.
+// Self-hosted retrieval and collections layer, fully self-hosted.
 export async function ingest(path, { size = 1200 } = {}) {
   const text = readFileSync(path, "utf-8");
   const ins = db.prepare("INSERT INTO chunks (source, chunk, embedding) VALUES (?,?,?)");

@@ -34,7 +34,7 @@ export function createBot({ name, job, tools, model, mode, review, emoji, trigge
   return bot;
 }
 
-// Chief-of-staff: pick the best-matching specialist by job overlap, else grok-main
+// Chief-of-staff: pick the best-matching specialist by job overlap, else avrone-main
 export function dispatch(task) {
   const bots = listBots();
   let best = { bot: null, score: 0 };
@@ -44,7 +44,7 @@ export function dispatch(task) {
     if (score > best.score) best = { bot: b, score };
   }
   return best.score > 0 ? toAgent(best.bot)
-    : { id: "grok-main", name: "Grok Main", systemPrompt: "You are Grok Bot, the chief of staff. Handle this end-to-end.", tools: ["*"], mode: "chat", review: false };
+    : { id: "avrone-main", name: "AVRONE Main", systemPrompt: "You are AVRONE Agent Network, the chief of staff. Handle this end-to-end.", tools: ["*"], mode: "chat", review: false };
 }
 
 // Bot-to-bot messaging on the shared computer
@@ -69,7 +69,7 @@ export function teamAskTool(getTools) {
     },
     async run({ bot, task }, ctx) {
       const b = findAgent(bot);
-      if (!b || (b.id === "grok-main" && bot !== "grok-main")) return { error: `no teammate named ${bot}` };
+      if (!b || (b.id === "avrone-main" && bot !== "avrone-main")) return { error: `no teammate named ${bot}` };
       sendMail(ctx?.agent || "caller", b.id, task);
       const answer = await runAgent(toAgent(b), task, getTools(), {
         runId: ctx?.run?.runId, agentName: b.id, spawnDepth: ctx?.spawnDepth

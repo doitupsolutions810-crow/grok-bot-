@@ -118,13 +118,16 @@ def test_api_deep_tools_extensions(client):
 def test_provider_presets():
     env = {"XAI_API_KEY": "xai-k", "OPENCLAW_GATEWAY_TOKEN": "oc-k"}
     assert resolve_provider(None, env=env) == ("openclaw", "http://127.0.0.1:18789/v1", "openclaw", "oc-k")
-    assert resolve_provider("xai", env=env) == ("xai", "https://api.x.ai/v1", "grok-4", "xai-k")
+    with pytest.raises(ValueError, match="AVRONE_LLM_MODEL"):
+        resolve_provider("xai", env=env)
+    assert resolve_provider("xai", env={**env, "AVRONE_LLM_MODEL": "provider-model"}) == ("xai", "https://api.x.ai/v1", "provider-model", "xai-k")
     assert resolve_provider("openai", env={})[1:3] == ("https://api.openai.com/v1", "gpt-4.1")
-    assert resolve_provider("OpenRouter", env={})[1] == "https://openrouter.ai/api/v1"
+    assert resolve_provider("OpenRouter", env={"AVRONE_LLM_MODEL": "vendor/model"})[1:] == ("https://openrouter.ai/api/v1", "vendor/model", "")
+    with pytest.raises(ValueError, match="AVRONE_LLM_MODEL"):
+        resolve_provider("openrouter", env={})
     assert resolve_provider("ollama", env={})[1:] == ("http://127.0.0.1:11434/v1", "llama3.1", "")
     # explicit values override the preset
-    assert resolve_provider("xai", "http://proxy/v1", "grok-3", "explicit", env=env) == \
-        ("xai", "http://proxy/v1", "grok-3", "explicit")
+    assert resolve_provider("xai", "http://proxy/v1", "explicit-model", "explicit", env=env) == ("xai", "http://proxy/v1", "explicit-model", "explicit")
     assert resolve_provider("custom", "http://my/v1", env={})[1] == "http://my/v1"
     with pytest.raises(ValueError):
         resolve_provider("custom", env={})

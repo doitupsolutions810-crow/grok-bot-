@@ -2,7 +2,7 @@
 
 Primary upstream = the configured provider (AVRONE_PROVIDER). Add more with:
 
-    AVRONE_LLM_FALLBACKS=openrouter:x-ai/grok-4,ollama:llama3.1
+    AVRONE_LLM_FALLBACKS=openrouter:<provider-model>,ollama:llama3.1
 
 Each entry is provider[:model][|lead_model]; the provider's key comes from its
 usual env var (see config.PROVIDERS). On a retryable error (429/5xx/network) the

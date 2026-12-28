@@ -17,8 +17,8 @@ fail_with_logs() {
   echo "--- compose status ---"
   docker compose ps -a 2>&1 || true
   echo ""
-  echo "--- grok-bot logs (last 200 lines) ---"
-  docker compose logs --tail 200 grok-bot 2>&1 || true
+  echo "--- avrone-agent-network logs (last 200 lines) ---"
+  docker compose logs --tail 200 avrone-agent-network 2>&1 || true
   return 1
 }
 
@@ -27,7 +27,7 @@ command -v curl >/dev/null 2>&1 || { echo "curl is required"; exit 1; }
 docker info >/dev/null 2>&1 || { fail_with_logs "Docker daemon is unavailable or permission was denied"; exit 1; }
 
 DEADLINE=$(( $(date +%s) + TIMEOUT_SECONDS ))
-STATUS_FILE="${TMPDIR:-/tmp}/grokbot-verify-status-$$.json"
+STATUS_FILE="${TMPDIR:-/tmp}/avroneagentnetwork-verify-status-$$.json"
 cleanup() { rm -f "$STATUS_FILE"; }
 trap cleanup EXIT
 trap 'exit 129' HUP
@@ -50,17 +50,17 @@ while [ "$(date +%s)" -lt "$DEADLINE" ]; do
     echo "API answered but did not report a valid ready:true state; waiting."
   fi
 
-  CID="$(docker compose ps -q grok-bot 2>/dev/null || true)"
+  CID="$(docker compose ps -q avrone-agent-network 2>/dev/null || true)"
   if [ -n "$CID" ]; then
     STATE="$(docker inspect --format '{{.State.Status}}' "$CID" 2>/dev/null || true)"
     RESTARTS="$(docker inspect --format '{{.RestartCount}}' "$CID" 2>/dev/null || true)"
     case "$RESTARTS" in ''|*[!0-9]*) RESTARTS=0 ;; esac
     if [ "$STATE" = "exited" ] || [ "$STATE" = "dead" ]; then
-      fail_with_logs "grok-bot container state is $STATE"
+      fail_with_logs "avrone-agent-network container state is $STATE"
       exit 1
     fi
     if [ "$RESTARTS" -ge 3 ]; then
-      fail_with_logs "grok-bot has restarted $RESTARTS times before reaching ready:true"
+      fail_with_logs "avrone-agent-network has restarted $RESTARTS times before reaching ready:true"
       exit 1
     fi
     if [ "$RESTARTS" != "$LAST_RESTARTS" ]; then

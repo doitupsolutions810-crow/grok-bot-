@@ -7,6 +7,7 @@
 import Database from "better-sqlite3";
 import { createHash } from "node:crypto";
 import { chatRoute } from "../llm/router.js";
+import { sseStart, sseNote, sseDone } from "./sse.js";
 
 const db = new Database("/app/data/traces.db");
 db.exec(`CREATE TABLE IF NOT EXISTS tool_calls (
@@ -50,7 +51,7 @@ export function traceTools(tools, agent = "system") {
 }
 
 export function ledger() {
-  const rows = db.prepare("SELECT id seq, ts, agent, tool, duration_ms, ok, hash, prev_hash, args FROM tool_calls ORDER BY id").all();
+  const rows = db.prepare("SELECT id seq, ts, agent, tool, duration_ms, ok, error, hash, prev_hash, args FROM tool_calls ORDER BY id").all();
   let intact = true;
   rows.forEach(r => {
     const body = JSON.stringify({ agent: r.agent, tool: r.tool, args: r.args, ms: r.duration_ms, ok: r.ok, error: r.error, prev: r.prev_hash });
@@ -68,26 +69,16 @@ export function queryTraces(limit = 50) {
 
 // Run feedback: thumbs up/down + free-text, replayable and injected into context
 export function recordFeedback({ runId = "", comment = "", good = true } = {}) {
-  const { last_insert_rowid: id } = db.prepare(
+  const result = db.prepare(
     "INSERT INTO feedback (ts, run_id, comment, good) VALUES (datetime('now'),?,?,?)"
   ).run(runId, String(comment).slice(0, 2000), good ? 1 : 0);
-  return id;
+  return Number(result.lastInsertRowid);
 }
 export function recentFeedback(limit = 5) {
   return db.prepare("SELECT id, ts, run_id, comment, good FROM feedback ORDER BY id DESC LIMIT ?").all(limit);
 }
 
-// SSE plumbing for orchestrated modes (squad/deep stream {note} progress lines)
-export function sseStart(res) {
-  res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
-}
-export function sseNote(res, obj) {
-  try { res.write(`data: ${JSON.stringify(obj)}\n\n`); } catch {}
-}
-export function sseDone(res) {
-  try { res.write("data: [DONE]\n\n"); } catch {}
-  res.end();
-}
+export { sseStart, sseNote, sseDone };
 
 // Real streaming: pipe Ollama's token stream straight to the client
 export async function streamChat(res, agent, message, tools) {

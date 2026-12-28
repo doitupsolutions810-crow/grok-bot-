@@ -1,4 +1,4 @@
-// Grok Voice equivalent, fully local.
+// Local voice input/output adapter using Whisper STT and Piper TTS.
 // STT — two real backends, tried in order:
 //   1. WHISPER_URL: the full-profile Whisper sidecar (whisper-asr-webservice,
 //      POST /asr multipart, output=json)

@@ -1,2 +1,2 @@
-// The legacy "Grok Heavy" orchestrator is now the Avrone squad (Trinity SQUAD).
+// AVRONE Trinity orchestrates the multi-agent squad.
 export { runSquad as runOrchestrated } from "./trinity.js";

@@ -10,9 +10,9 @@ import { runAgent } from "./runtime.js";
 import { governor } from "./governor.js";
 import { emit, newRunId, replay, runs } from "./codex.js";
 
-const SQUAD_N = () => Math.max(1, Number(process.env.GROK_SQUAD_N) || 4);
-const SQUAD_STEPS = () => Math.max(1, Number(process.env.GROK_SQUAD_STEPS) || 12);
-const DEEP_ROUNDS = () => Math.max(1, Number(process.env.GROK_DEEP_ROUNDS) || 3);
+const SQUAD_N = () => Math.max(1, Number(process.env.AVRONE_SQUAD_N) || 4);
+const SQUAD_STEPS = () => Math.max(1, Number(process.env.AVRONE_SQUAD_STEPS) || 12);
+const DEEP_ROUNDS = () => Math.max(1, Number(process.env.AVRONE_DEEP_ROUNDS) || 3);
 
 const PLANNER_PROMPT = `You are the squad planner. Break the user's request into 2-4 independent, self-contained subtasks that different workers can execute in parallel without talking to each other. Reply with ONLY a JSON array of short task strings. No prose, no markdown fences.`;
 

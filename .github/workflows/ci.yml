@@ -15,6 +15,31 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  compose-security-config:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate default and full Compose profiles
+        run: |
+          docker compose config --quiet
+          docker compose --profile full config --quiet
+      - name: Verify Docker API network isolation and loopback binding
+        run: |
+          docker compose --profile full config --format json | python -c '
+          import json, sys
+          config = json.load(sys.stdin)
+          services = config["services"]
+          networks = lambda name: set(services[name].get("networks", {}))
+          assert networks("socket-proxy") == {"docker-control"}, networks("socket-proxy")
+          assert not services["socket-proxy"].get("ports"), services["socket-proxy"].get("ports")
+          assert networks("grok-bot") == {"default", "docker-control"}, networks("grok-bot")
+          for sidecar in ("browser", "ollama", "whisper", "piper", "comfyui"):
+              assert "docker-control" not in networks(sidecar), (sidecar, networks(sidecar))
+          assert config["networks"]["docker-control"].get("internal") is True
+          ports = services["grok-bot"]["ports"]
+          assert len(ports) == 1 and ports[0].get("host_ip") == "127.0.0.1", ports
+          print("Docker API isolation, no proxy host port, full-profile sidecar separation, and loopback publishing verified")
+          '
   unit:
     runs-on: ubuntu-24.04
     timeout-minutes: 15

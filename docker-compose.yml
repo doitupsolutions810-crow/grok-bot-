@@ -15,15 +15,21 @@ services:
       VOLUMES: 0
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - docker-control
 
   grok-bot:
     build: .
     container_name: grok-bot
     restart: unless-stopped
-    ports: ["3000:3000"]
+    # Local-only by default; remote access must use a private VPN or authenticated TLS proxy.
+    ports: ["${AVRONE_BIND_ADDR:-127.0.0.1}:${AVRONE_PORT:-3000}:3000"]
     # Lets the in-container AVRONE bridge reach a host-launched AVRONE on Linux too.
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    networks:
+      - default
+      - docker-control
     environment:
       PORT: 3000
       API_TOKEN: ${API_TOKEN:-}        # control-API token; empty = generate one into the data volume on first boot
@@ -112,3 +118,9 @@ volumes:
   comfyui_models:
   browser_profile:                  # shared persistent browser computer
   grok_workspace:                   # shared sandbox filesystem for all agents
+
+networks:
+  # Only the host-control service may reach this Docker API proxy.
+  # Model and browser sidecars remain on Compose's default network.
+  docker-control:
+    internal: true

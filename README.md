@@ -200,3 +200,9 @@ machine they fail at preflight with a diagnostic.
 The orchestration core is a port of [Avrone](https://github.com/doitupsolutions810-crow/Avrone)
 (Python) into this Node.js runtime — trinity.py → `src/agents/trinity.js`,
 governor.py → `src/agents/governor.js`, codex.py → `src/agents/codex.js`.
+
+## Product identity and compatibility
+
+The product identity is **AVRONE Agent Network**. References to external model APIs or protocols are factual integration identifiers only; they do not imply affiliation or endorsement. The orchestration method is described as **Parallel Specialist Synthesis** and uses original AVRONE terminology and interface design.
+
+For backward compatibility, this release retains the existing Docker Compose service/container key `grok-bot`, the `GROK_*` environment-variable prefix, and legacy `grok-*` agent IDs. These are internal deployment/configuration identifiers, not the product name. They must not be renamed until a versioned migration supports old and new names, preserves agent profiles and data volumes, and has been tested against existing installations. The historical external account setting `X_ACCOUNT` is operator-owned and is not changed by product rebranding.

@@ -1,6 +1,6 @@
-# Grok Bot ⚡
+# AVRONE Agent Network
 
-A self-hosted agent platform with full **Grok Bot parity**: Docker-connected on boot,
+A self-hosted, local-first agent platform with Docker-backed execution,
 open-source LLMs (Ollama), MCP plugins, a personal terminal, a shared persistent
 browser computer, and — new — the **Avrone agentic workflow**: plan → parallel
 squad → lead merge, adversarial deep review waves, health-gated parallelism, and a
@@ -142,15 +142,15 @@ governor snapshot, and ledger integrity.
 docker compose exec grok-bot node tests/live.test.js
 ```
 
-## The system bridge (AVRONE ↔ Grok Bot)
+## The system bridge (AVRONE ↔ AVRONE Agent Network)
 
 The two halves of the system conclude into one:
 
-- **Grok Bot → AVRONE:** the `avrone.squad` tool lets any Grok Bot agent delegate a whole task to AVRONE's own squad (plan → parallel workers with real tools → lead merge; `mode: "deep"` adds adversarial review waves). Set `AVRONE_URL` (e.g. `http://host.docker.internal:8710`) and it's live; AVRONE answers through its plain `/api/chat`.
+- **AVRONE Agent Network → AVRONE:** the `avrone.squad` tool lets any AVRONE Agent Network agent delegate a whole task to AVRONE's own squad (plan → parallel workers with real tools → lead merge; `mode: "deep"` adds adversarial review waves). Set `AVRONE_URL` (e.g. `http://host.docker.internal:8710`) and it's live; AVRONE answers through its plain `/api/chat`.
 
-For a container-to-host connection, set `AVRONE_URL` to the daemon address reachable from the Grok Bot container and set `AVRONE_ADMIN_TOKEN` in Grok Bot's host-side `.env` to the same secret configured on the daemon. The bridge sends it as `X-Admin-Token`; do not put the secret in source control. The AVRONE daemon must listen on an interface reachable from the Docker host/container and be configured with `AVRONE_PUBLIC_ACCESS=admin` plus a strong `AVRONE_ADMIN_TOKEN`. Restrict that listener with host firewall/network policy to the trusted Docker host or private network; do not expose it with unauthenticated access or `AVRONE_PUBLIC_ACCESS=all`.
-- **AVRONE → Grok Bot:** AVRONE agents already ship the `http_request` tool, so they call Grok Bot's API directly — e.g. `http_request POST http://localhost:3000/api/chat {"message": "...", "mode": "squad"}` — reaching this terminal, browser, team and ledger.
-- **MCP, both ways:** `avrone-mcp` exposes AVRONE to any MCP client (`avrone_squad`, `avrone_chat`, `avrone_deep`, `avrone_tools`); Grok Bot handshakes MCP servers at boot from `config/agents.json`.
+For a container-to-host connection, set `AVRONE_URL` to the daemon address reachable from the AVRONE Agent Network container and set `AVRONE_ADMIN_TOKEN` in AVRONE Agent Network's host-side `.env` to the same secret configured on the daemon. The bridge sends it as `X-Admin-Token`; do not put the secret in source control. The AVRONE daemon must listen on an interface reachable from the Docker host/container and be configured with `AVRONE_PUBLIC_ACCESS=admin` plus a strong `AVRONE_ADMIN_TOKEN`. Restrict that listener with host firewall/network policy to the trusted Docker host or private network; do not expose it with unauthenticated access or `AVRONE_PUBLIC_ACCESS=all`.
+- **AVRONE → AVRONE Agent Network:** AVRONE agents already ship the `http_request` tool, so they call AVRONE Agent Network's API directly — e.g. `http_request POST http://localhost:3000/api/chat {"message": "...", "mode": "squad"}` — reaching this terminal, browser, team and ledger.
+- **MCP, both ways:** `avrone-mcp` exposes AVRONE to any MCP client (`avrone_squad`, `avrone_chat`, `avrone_deep`, `avrone_tools`); AVRONE Agent Network handshakes MCP servers at boot from `config/agents.json`.
 
 ## The agents' evolution loop
 
@@ -164,9 +164,9 @@ The agents evolve through their own runs — the same sequential process that bu
 ## Launch locally (the sequential process)
 
 `./launch.sh` runs the same sequence used to build the system, in order:
-preflight → models → AVRONE (offline suite, doctor, launch) → Grok Bot (full
+preflight → models → AVRONE (offline suite, doctor, launch) → AVRONE Agent Network (full
 profile, boot self-tests) → live tests → the evolution report. Both consoles
-end up live: AVRONE on `:8710`, Grok Bot on `:3000`, with `EVOLVE.md` in
+end up live: AVRONE on `:8710`, AVRONE Agent Network on `:3000`, with `EVOLVE.md` in
 `./data`.
 
 ### Verify without CI
@@ -185,9 +185,9 @@ and logs on boot failure. Override the wait budget with
 `VERIFY_BOOT_TIMEOUT_SECONDS=7200 ./verify.sh` on slow hosts.
 
 - `SYSTEM GREEN`: boot self-tests and live tests passed, EVOLVE.md was written, and the adjacent AVRONE offline suite passed.
-- `GROK BOT CORE VERIFIED / INTEGRATION PARTIAL`: all required Grok Bot checks passed, but the AVRONE repo or Python was absent.
+- `GROK BOT CORE VERIFIED / INTEGRATION PARTIAL`: all required AVRONE Agent Network checks passed, but the AVRONE repo or Python was absent.
 - To make AVRONE mandatory, run `VERIFY_REQUIRE_AVRONE=true AVRONE_DIR=../Avrone ./verify.sh`.
-- `./launch.sh` starts AVRONE first when present and health-checks its API; it reuses the same bounded boot gate for Grok Bot. If AVRONE cannot be reached, it does not falsely claim the bridge is live. Set `LAUNCH_REQUIRE_AVRONE=true` to stop the launch when the combined bridge cannot be verified.
+- `./launch.sh` starts AVRONE first when present and health-checks its API; it reuses the same bounded boot gate for AVRONE Agent Network. If AVRONE cannot be reached, it does not falsely claim the bridge is live. Set `LAUNCH_REQUIRE_AVRONE=true` to stop the launch when the combined bridge cannot be verified.
 
 Boot is race-hardened: images already on the host are not re-pulled, required
 models must become visible in Ollama before self-tests, and the verifier's

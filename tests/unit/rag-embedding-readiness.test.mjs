@@ -33,7 +33,7 @@ test("warmEmbedding performs a real embedding request and reports vector dimensi
   assert.equal(calledUrl, "http://ollama:11434/api/embeddings");
   assert.deepEqual(JSON.parse(calledOptions.body), {
     model: "nomic-embed-text",
-    prompt: "Grok Bot startup embedding readiness check.",
+    prompt: "AVRONE Agent Network startup embedding readiness check.",
   });
   assert.ok(calledOptions.signal instanceof AbortSignal);
   assert.equal(dimensions, 4);

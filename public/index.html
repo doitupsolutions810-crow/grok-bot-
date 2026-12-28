@@ -71,7 +71,7 @@
 </head>
 <body>
 <header>
-  <h1>⚡ Grok Bot</h1>
+  <h1>AVRONE Agent Network</h1>
   <span class="dot" id="dot"></span><span id="statusTxt">connecting…</span>
   <nav>
     <button data-tab="chat" class="on">Chat</button>
@@ -92,7 +92,7 @@
     </div>
     <div id="msgs"></div>
     <div id="bar">
-      <textarea id="input" placeholder="Ask Grok Bot anything… (Enter to send, Shift+Enter for newline)"></textarea>
+      <textarea id="input" placeholder="Ask AVRONE Agent Network anything… (Enter to send, Shift+Enter for newline)"></textarea>
       <button class="btn" id="send">Send</button>
     </div>
   </div>
@@ -154,12 +154,12 @@
   const raw = window.fetch.bind(window);
   window.fetch = async (url, o = {}) => {
     const isApi = typeof url === "string" && url.startsWith("/api");
-    const withTok = () => { const t = localStorage.getItem("grokbot.apiToken");
+    const withTok = () => { const t = localStorage.getItem("avroneAgentNetwork.apiToken") || localStorage.getItem("grokbot.apiToken"); if (t && !localStorage.getItem("avroneAgentNetwork.apiToken")) localStorage.setItem("avroneAgentNetwork.apiToken", t);
       return t ? { ...o, headers: { ...(o.headers || {}), authorization: `Bearer ${t}` } } : o; };
     let res = await raw(url, isApi ? withTok() : o);
     if (isApi && res.status === 401) {
       const t = prompt("AVRONE Agent Network API token (from the server log, or your API_TOKEN):");
-      if (t) { localStorage.setItem("grokbot.apiToken", t.trim()); res = await raw(url, withTok()); }
+      if (t) { localStorage.setItem("avroneAgentNetwork.apiToken", t.trim()); res = await raw(url, withTok()); }
     }
     return res;
   };

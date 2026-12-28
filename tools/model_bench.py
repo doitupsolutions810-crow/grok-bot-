@@ -20,7 +20,7 @@ commands on this host. Models are scored on exactly what AVRONE needs:
 
 Protocols:
   --protocol json    AVRONE worker protocol (one fenced JSON block per turn).
-  --protocol native  OpenAI tool_calls via the `tools` parameter (Grok Bot style).
+  --protocol native  OpenAI tool_calls via the `tools` parameter (native tool-calling protocol).
 
 Robustness - orchestration never degrades on failure:
   - health check + health-wait around every call, per-call retries, so a model
@@ -655,7 +655,7 @@ def write_results(path: str, results: dict[str, Any]) -> None:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Live AVRONE/Grok Bot model bench (no mocks)")
+    ap = argparse.ArgumentParser(description="Live AVRONE model bench (no mocks)")
     ap.add_argument("--base", default=os.environ.get("BENCH_BASE") or "http://127.0.0.1:11434")
     ap.add_argument("--models", default=os.environ.get("BENCH_MODELS") or DEFAULT_MODELS,
                     help="comma-separated Ollama model tags")

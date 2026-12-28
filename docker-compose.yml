@@ -90,6 +90,11 @@ services:
     build: ./browser-service           # Chromium loopback endpoint with restricted CDP proxy
     container_name: grok-browser
     restart: unless-stopped
+    environment:
+      PORT: "3000"
+      CDP_PORT: "9222"
+      BROWSER_CDP_ADVERTISED_HOST: "browser:3000"
+      BROWSER_PROFILE: "/profile"
     networks: [browser_cdp]
     volumes:
       - browser_profile:/profile        # logins + cookies persist across restarts & bots

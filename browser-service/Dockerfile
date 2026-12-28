@@ -8,4 +8,5 @@ ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 NODE_ENV=production
 RUN npm init -y >/dev/null && npm install --no-audit --no-fund playwright@1.64.1 && node -e "require('playwright')"
 COPY computer.js /app/computer.js
 COPY cdp-proxy.cjs /app/cdp-proxy.cjs
+COPY config.cjs /app/config.cjs
 CMD ["node", "/app/computer.js"]

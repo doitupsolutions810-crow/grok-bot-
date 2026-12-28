@@ -30,6 +30,7 @@ services:
     networks:
       - default
       - docker-control
+      - browser_cdp
     environment:
       PORT: 3000
       API_TOKEN: ${API_TOKEN:-}        # control-API token; empty = generate one into the data volume on first boot
@@ -86,9 +87,10 @@ services:
     # GPU: uncomment deploy.resources.devices [driver: nvidia, count: all, capabilities: [gpu]]
 
   browser:
-    build: ./browser-service           # playwright image + the playwright npm package (see its Dockerfile)
+    build: ./browser-service           # Chromium loopback endpoint with restricted CDP proxy
     container_name: grok-browser
     restart: unless-stopped
+    networks: [browser_cdp]
     volumes:
       - browser_profile:/profile        # logins + cookies persist across restarts & bots
 
@@ -124,3 +126,6 @@ networks:
   # Model and browser sidecars remain on Compose's default network.
   docker-control:
     internal: true
+  # Only the app and browser share this network; other sidecars stay on default.
+  browser_cdp:
+    driver: bridge

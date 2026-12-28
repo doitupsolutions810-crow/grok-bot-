@@ -32,10 +32,14 @@ jobs:
           networks = lambda name: set(services[name].get("networks", {}))
           assert networks("socket-proxy") == {"docker-control"}, networks("socket-proxy")
           assert not services["socket-proxy"].get("ports"), services["socket-proxy"].get("ports")
-          assert networks("grok-bot") == {"default", "docker-control"}, networks("grok-bot")
-          for sidecar in ("browser", "ollama", "whisper", "piper", "comfyui"):
+          assert networks("grok-bot") == {"default", "docker-control", "browser_cdp"}, networks("grok-bot")
+          assert networks("browser") == {"browser_cdp"}, networks("browser")
+          assert not services["browser"].get("ports"), services["browser"].get("ports")
+          for sidecar in ("ollama", "whisper", "piper", "comfyui"):
               assert "docker-control" not in networks(sidecar), (sidecar, networks(sidecar))
+              assert "browser_cdp" not in networks(sidecar), (sidecar, networks(sidecar))
           assert config["networks"]["docker-control"].get("internal") is True
+          assert config["networks"]["browser_cdp"].get("driver", "bridge") == "bridge"
           ports = services["grok-bot"]["ports"]
           assert len(ports) == 1 and ports[0].get("host_ip") == "127.0.0.1", ports
           print("Docker API isolation, no proxy host port, full-profile sidecar separation, and loopback publishing verified")

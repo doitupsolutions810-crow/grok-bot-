@@ -177,7 +177,7 @@ test("CDP proxy refuses WebSocket paths other than the current browser endpoint"
       client.once("error", reject);
       client.on("data", chunk => {
         text += chunk.toString("utf8");
-        if (text.includes("\\r\\n\\r\\n")) resolve(text);
+        if (text.includes("\r\n\r\n")) resolve(text);
       });
       client.once("connect", () => client.write([
         "GET /devtools/page/not-allowed HTTP/1.1",
@@ -187,9 +187,9 @@ test("CDP proxy refuses WebSocket paths other than the current browser endpoint"
         "Sec-WebSocket-Version: 13",
         "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==",
         "", ""
-      ].join("\\r\\n")));
+      ].join("\r\n")));
     });
-    assert.match(response, /^HTTP\\/1\\.1 404/);
+    assert.match(response, /^HTTP\/1\.1 404/);
     assert.equal(upstreamUpgrade, false);
   } finally {
     client?.destroy();

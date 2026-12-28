@@ -32,6 +32,8 @@ docker compose --profile full up -d --build
 
 Open `http://localhost:3000` — the web console (Chat · Team · Runs · Ledger · Approvals).
 
+**Network security:** the host listener binds to `127.0.0.1` by default. Keep it local, or expose it only through a private VPN or authenticated HTTPS reverse proxy. The Docker socket proxy is on a dedicated internal network shared only with the control-plane service, not the browser or model sidecars.
+
 To verify the stack without GitHub Actions, run `./verify.sh`. It waits up to 60 minutes by default for a true ready state, detects early crashes/restart loops, runs the real live suite, and writes the verdict to `data/VERIFY.md`. Use `VERIFY_BOOT_TIMEOUT_SECONDS=7200 ./verify.sh` on slower hosts. A skipped AVRONE check is reported as **partial**, not system-green.
 
 ## What's inside

@@ -15,6 +15,8 @@ services:
       VOLUMES: 0
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - docker-control
 
   avrone-agent-network:
     build: .
@@ -25,6 +27,9 @@ services:
     # Lets the in-container AVRONE bridge reach a host-launched AVRONE on Linux too.
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    networks:
+      - default
+      - docker-control
     environment:
       PORT: 3000
       DOCKER_HOST: tcp://socket-proxy:2375      # no raw socket mount anymore
@@ -100,3 +105,9 @@ volumes:
   comfyui_models:
   browser_profile:                  # shared persistent browser computer
   avrone_agent_workspace:                   # shared sandbox filesystem for all agents
+
+networks:
+  # Only the agent control plane can reach the Docker API proxy.
+  # Sidecars stay on Compose's default network and cannot access host Docker.
+  docker-control:
+    internal: true

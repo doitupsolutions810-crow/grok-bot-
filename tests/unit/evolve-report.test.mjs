@@ -67,10 +67,10 @@ test("scan enforces per-file and aggregate byte limits", () => {
 
 test("aggregate byte budget caps total bytes across multiple log files", () => {
   const { data } = fixture();
-  writeFileSync(join(data, "a.jsonl"), JSON.stringify({ kind: "say", text: "123456" }));
-  writeFileSync(join(data, "b.jsonl"), JSON.stringify({ kind: "say", text: "123456" }));
-  const result = scanRuns(data, { maxFileBytes: 64, maxTotalBytes: 24 });
-  assert.ok(result.bytesRead <= 24);
+  writeFileSync(join(data, "a.jsonl"), JSON.stringify({ kind: "a" }));
+  writeFileSync(join(data, "b.jsonl"), JSON.stringify({ kind: "b" }));
+  const result = scanRuns(data, { maxFileBytes: 64, maxTotalBytes: 20 });
+  assert.ok(result.bytesRead <= 20);
   assert.equal(result.skippedFiles, 1);
   assert.equal(result.truncated, true);
 });

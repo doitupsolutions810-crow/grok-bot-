@@ -27,7 +27,7 @@ const DEFAULT_LIMITS = Object.freeze({
 });
 
 function boundedPositiveInteger(value, fallback) {
-  return Number.isSafeInteger(value) && value > 0 ? value : fallback;
+  return Number.isSafeInteger(value) && value > 0 ? Math.min(value, fallback) : fallback;
 }
 
 function increment(bucket, key) {
@@ -150,11 +150,11 @@ export function scanRuns(dataDir, options = {}) {
       }
       if (!itemStat.isFile() || !entry.name.endsWith(".jsonl")) continue;
 
-      stats.files++;
-      if (stats.files > limits.maxFiles) {
+      if (stats.files >= limits.maxFiles) {
         stats.truncated = true;
         break;
       }
+      stats.files++;
       const remaining = limits.maxTotalBytes - stats.bytesRead;
       const fileLimit = Math.min(limits.maxFileBytes, remaining);
       if (fileLimit <= 0 || itemStat.size > fileLimit) {

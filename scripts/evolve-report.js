@@ -7,6 +7,7 @@ import {
   lstatSync,
   mkdirSync,
   openSync,
+  opendirSync,
   readSync,
   readdirSync,
   realpathSync,
@@ -110,95 +111,103 @@ export function scanRuns(dataDir, options = {}) {
     }
     const current = stack.pop();
     directories++;
-    let entries;
+    let directory;
     try {
-      entries = readdirSync(current.dir, { withFileTypes: true });
+      directory = opendirSync(current.dir);
     } catch {
       stats.skippedDirectories++;
       continue;
     }
 
-    for (const entry of entries) {
-      entriesSeen++;
-      if (entriesSeen > limits.maxEntries) {
-        stats.truncated = true;
-        break;
-      }
-      const path = join(current.dir, entry.name);
-      let itemStat;
-      try {
-        itemStat = lstatSync(path);
-      } catch {
-        stats.skippedFiles++;
-        continue;
-      }
-
-      // Never descend through or read a symlink, even when it points back
-      // into DATA_DIR. This keeps both traversal and report inputs bounded.
-      if (itemStat.isSymbolicLink()) {
-        stats.skippedFiles++;
-        continue;
-      }
-      if (itemStat.isDirectory()) {
-        if (current.depth >= limits.maxDepth) {
-          stats.skippedDirectories++;
+    try {
+      // Stream directory entries instead of readdirSync(), which materializes
+      // an arbitrarily large directory before maxEntries can take effect.
+      while (true) {
+        const entry = directory.readSync();
+        if (entry === null) break;
+        entriesSeen++;
+        if (entriesSeen > limits.maxEntries) {
           stats.truncated = true;
-        } else {
-          stack.push({ dir: path, depth: current.depth + 1 });
+          break;
         }
-        continue;
-      }
-      if (!itemStat.isFile() || !entry.name.endsWith(".jsonl")) continue;
-
-      if (stats.files >= limits.maxFiles) {
-        stats.truncated = true;
-        break;
-      }
-      stats.files++;
-      const remaining = limits.maxTotalBytes - stats.bytesRead;
-      const fileLimit = Math.min(limits.maxFileBytes, remaining);
-      if (fileLimit <= 0 || itemStat.size > fileLimit) {
-        stats.skippedFiles++;
-        stats.truncated = true;
-        continue;
-      }
-
-      const read = readLogFile(path, itemStat, fileLimit);
-      if (!read.ok) {
-        stats.skippedFiles++;
-        if (read.reason === "file-limit") stats.truncated = true;
-        continue;
-      }
-      stats.bytesRead += read.bytes;
-
-      for (const line of read.content.split("\n")) {
-        const trimmed = line.trim();
-        if (!trimmed) continue;
-        let event;
+        const path = join(current.dir, entry.name);
+        let itemStat;
         try {
-          event = JSON.parse(trimmed);
+          itemStat = lstatSync(path);
         } catch {
-          stats.corruptLines++;
+          stats.skippedFiles++;
           continue;
         }
-        if (!event || typeof event !== "object" || Array.isArray(event)) {
-          stats.corruptLines++;
-          continue;
-        }
-        stats.events++;
-        const rawKind = event.kind ?? event.type;
-        const kind = typeof rawKind === "string" && rawKind.trim()
-          ? rawKind.trim().slice(0, 128)
-          : "event";
-        increment(stats.byKind, kind);
 
-        const rawTool = event.tool ?? event.name;
-        const tool = typeof rawTool === "string" && rawTool.trim()
-          ? rawTool.trim().slice(0, 160)
-          : "";
-        if (kind.toLowerCase().includes("tool") && tool) increment(stats.toolCalls, tool);
-        if (kind.toLowerCase().includes("error") || Boolean(event.error)) stats.errors++;
+        // Never descend through or read a symlink, even when it points back
+        // into DATA_DIR. The entry is inspected with lstat before it is used.
+        if (itemStat.isSymbolicLink()) {
+          stats.skippedFiles++;
+          continue;
+        }
+        if (itemStat.isDirectory()) {
+          if (current.depth >= limits.maxDepth) {
+            stats.skippedDirectories++;
+            stats.truncated = true;
+          } else {
+            stack.push({ dir: path, depth: current.depth + 1 });
+          }
+          continue;
+        }
+        if (!itemStat.isFile() || !entry.name.endsWith(".jsonl")) continue;
+
+        if (stats.files >= limits.maxFiles) {
+          stats.truncated = true;
+          break;
+        }
+        stats.files++;
+        const remaining = limits.maxTotalBytes - stats.bytesRead;
+        const fileLimit = Math.min(limits.maxFileBytes, remaining);
+        if (fileLimit <= 0 || itemStat.size > fileLimit) {
+          stats.skippedFiles++;
+          stats.truncated = true;
+          continue;
+        }
+
+        const read = readLogFile(path, itemStat, fileLimit);
+        if (!read.ok) {
+          stats.skippedFiles++;
+          if (read.reason === "file-limit") stats.truncated = true;
+          continue;
+        }
+        stats.bytesRead += read.bytes;
+
+        for (const line of read.content.split("\n")) {
+          const trimmed = line.trim();
+          if (!trimmed) continue;
+          let event;
+          try {
+            event = JSON.parse(trimmed);
+          } catch {
+            stats.corruptLines++;
+            continue;
+          }
+          if (!event || typeof event !== "object" || Array.isArray(event)) {
+            stats.corruptLines++;
+            continue;
+          }
+          stats.events++;
+          const rawKind = event.kind ?? event.type;
+          const kind = typeof rawKind === "string" && rawKind.trim()
+            ? rawKind.trim().slice(0, 128)
+            : "event";
+          increment(stats.byKind, kind);
+
+          const rawTool = event.tool ?? event.name;
+          const tool = typeof rawTool === "string" && rawTool.trim()
+            ? rawTool.trim().slice(0, 160)
+            : "";
+          if (kind.toLowerCase().includes("tool") && tool) increment(stats.toolCalls, tool);
+          if (kind.toLowerCase().includes("error") || Boolean(event.error)) stats.errors++;
+        }
       }
+    } finally {
+      try { directory.closeSync(); } catch { /* already closed */ }
     }
   }
   return stats;

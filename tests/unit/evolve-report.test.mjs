@@ -105,6 +105,21 @@ test("scan enforces the directory-entry ceiling while streaming entries", () => 
   assert.equal(result.truncated, true);
 });
 
+test("scan caps event volume and distinct aggregation keys", () => {
+  const { data } = fixture();
+  const events = Array.from({ length: 8 }, (_, index) => JSON.stringify({
+    kind: "tool_call",
+    tool: `tool-${index}`,
+  }));
+  writeFileSync(join(data, "many.jsonl"), events.join("\n"));
+  const result = scanRuns(data, { maxEvents: 4, maxUniqueTools: 2, maxUniqueKinds: 2 });
+  assert.equal(result.events, 4);
+  assert.equal(result.toolCalls["tool-0"], 1);
+  assert.equal(result.toolCalls["tool-1"], 1);
+  assert.equal(Object.keys(result.toolCalls).length, 2);
+  assert.equal(result.truncated, true);
+});
+
 test("skill listing excludes symbolic links and sorts entries", () => {
   const { root, skills } = fixture();
   mkdirSync(join(skills, "zeta"));
@@ -117,12 +132,12 @@ test("skill listing excludes symbolic links and sorts entries", () => {
 
 test("report escaping prevents names from injecting Markdown structure", () => {
   const { data, skills } = fixture();
-  writeFileSync(join(data, "run.jsonl"), JSON.stringify({ kind: "tool_call", tool: "`[link](https://invalid)" }));
+  writeFileSync(join(data, "run.jsonl"), JSON.stringify({ kind: "tool_call", tool: "``[link](https://invalid)" }));
   const result = scanRuns(data);
   const { markdown } = generateEvolutionReport(data, skills, { generatedAt: "2026-12-29T00:00:00.000Z" });
   assert.equal(result.events, 1);
-  assert.ok(markdown.includes("\\`"));
-  assert.ok(!markdown.includes("`[link]"));
+  assert.ok(markdown.includes("```"));
+  assert.ok(!markdown.includes(" `[link]"));
 });
 
 test("atomic report write replaces an EVOLVE.md symlink without touching its target", () => {

@@ -65,6 +65,24 @@ test("scan enforces per-file and aggregate byte limits", () => {
   assert.ok(result.bytesRead <= 64);
 });
 
+test("aggregate byte budget caps total bytes across multiple log files", () => {
+  const { data } = fixture();
+  writeFileSync(join(data, "a.jsonl"), JSON.stringify({ kind: "say", text: "123456" }));
+  writeFileSync(join(data, "b.jsonl"), JSON.stringify({ kind: "say", text: "123456" }));
+  const result = scanRuns(data, { maxFileBytes: 64, maxTotalBytes: 24 });
+  assert.ok(result.bytesRead <= 24);
+  assert.equal(result.skippedFiles, 1);
+  assert.equal(result.truncated, true);
+});
+
+test("prototype-like event names remain ordinary counted keys", () => {
+  const { data } = fixture();
+  writeFileSync(join(data, "keys.jsonl"), JSON.stringify({ kind: "__proto__", tool: "__proto__" }));
+  const result = scanRuns(data);
+  assert.equal(result.byKind.__proto__, 1);
+  assert.equal(result.toolCalls.__proto__, undefined);
+});
+
 test("scan bounds file count and recursion depth", () => {
   const { data } = fixture();
   writeFileSync(join(data, "one.jsonl"), JSON.stringify({ kind: "say" }));
@@ -72,7 +90,7 @@ test("scan bounds file count and recursion depth", () => {
   mkdirSync(join(data, "nested", "deeper"));
   writeFileSync(join(data, "nested", "deeper", "two.jsonl"), JSON.stringify({ kind: "say" }));
   const result = scanRuns(data, { maxFiles: 1, maxDepth: 1 });
-  assert.ok(result.files <= 2);
+  assert.ok(result.files <= 1);
   assert.equal(result.truncated, true);
 });
 

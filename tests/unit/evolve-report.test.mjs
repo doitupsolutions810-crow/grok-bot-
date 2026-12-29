@@ -136,8 +136,9 @@ test("report escaping prevents names from injecting Markdown structure", () => {
   const result = scanRuns(data);
   const { markdown } = generateEvolutionReport(data, skills, { generatedAt: "2026-12-29T00:00:00.000Z" });
   assert.equal(result.events, 1);
-  assert.ok(markdown.includes("```"));
-  assert.ok(!markdown.includes(" `[link]"));
+  const toolLine = markdown.split("\n").find(line => line.includes("[link]"));
+  assert.ok(toolLine.startsWith("- ```"));
+  assert.ok(toolLine.endsWith("```: 1"));
 });
 
 test("atomic report write replaces an EVOLVE.md symlink without touching its target", () => {

@@ -279,7 +279,7 @@ export function renderReport(stats, skills, generatedAt = new Date().toISOString
     proposals.push(`- ${stats.errors} error event(s) recorded — replay the failing flows and fix the top erroring tool first.`);
   }
   for (const [tool, count] of top(stats.toolCalls, 3)) {
-    proposals.push(`- \`${inlineCode(tool)}\` is the most-used tool (${count} calls) — consider a replayable skill for its common flow.`);
+    proposals.push(`- ${inlineCode(tool)} is the most-used tool (${count} calls) — consider a replayable skill for its common flow.`);
   }
   if (!skills.length) {
     proposals.push("- No skills recorded yet — record one browser workflow so teammates can replay it.");
@@ -298,7 +298,7 @@ export function renderReport(stats, skills, generatedAt = new Date().toISOString
     "",
     "## Top tools",
     "",
-    ...(toolLines.length ? toolLines.map(([tool, count]) => `- \`${inlineCode(tool)}\`: ${count}`) : ["- (no tool calls recorded yet)"]),
+    ...(toolLines.length ? toolLines.map(([tool, count]) => `- ${inlineCode(tool)}: ${count}`) : ["- (no tool calls recorded yet)"]),
     "",
     "## Skills",
     "",

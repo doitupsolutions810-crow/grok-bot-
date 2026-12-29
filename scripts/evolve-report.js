@@ -25,14 +25,22 @@ const DEFAULT_LIMITS = Object.freeze({
   maxDirectories: 2000,
   maxEntries: 20000,
   maxDepth: 32,
+  maxEvents: 100000,
+  maxUniqueKinds: 256,
+  maxUniqueTools: 256,
 });
 
 function boundedPositiveInteger(value, fallback) {
   return Number.isSafeInteger(value) && value > 0 ? Math.min(value, fallback) : fallback;
 }
 
-function increment(bucket, key) {
+function incrementBounded(bucket, keys, key, limit) {
+  if (!keys.has(key)) {
+    if (keys.size >= limit) return false;
+    keys.add(key);
+  }
   bucket[key] = (bucket[key] || 0) + 1;
+  return true;
 }
 
 /**
@@ -79,6 +87,9 @@ export function scanRuns(dataDir, options = {}) {
     maxDirectories: boundedPositiveInteger(options.maxDirectories, DEFAULT_LIMITS.maxDirectories),
     maxEntries: boundedPositiveInteger(options.maxEntries, DEFAULT_LIMITS.maxEntries),
     maxDepth: boundedPositiveInteger(options.maxDepth, DEFAULT_LIMITS.maxDepth),
+    maxEvents: boundedPositiveInteger(options.maxEvents, DEFAULT_LIMITS.maxEvents),
+    maxUniqueKinds: boundedPositiveInteger(options.maxUniqueKinds, DEFAULT_LIMITS.maxUniqueKinds),
+    maxUniqueTools: boundedPositiveInteger(options.maxUniqueTools, DEFAULT_LIMITS.maxUniqueTools),
   };
   const stats = {
     files: 0,
@@ -102,9 +113,12 @@ export function scanRuns(dataDir, options = {}) {
   }
 
   const stack = [{ dir: root, depth: 0 }];
+  const kindKeys = new Set();
+  const toolKeys = new Set();
   let directories = 0;
   let entriesSeen = 0;
-  while (stack.length) {
+  let eventLimitReached = false;
+  while (stack.length && !eventLimitReached) {
     if (directories >= limits.maxDirectories || entriesSeen >= limits.maxEntries) {
       stats.truncated = true;
       break;
@@ -123,6 +137,7 @@ export function scanRuns(dataDir, options = {}) {
       // Stream directory entries instead of readdirSync(), which materializes
       // an arbitrarily large directory before maxEntries can take effect.
       while (true) {
+        if (eventLimitReached) break;
         const entry = directory.readSync();
         if (entry === null) break;
         entriesSeen++;
@@ -180,6 +195,11 @@ export function scanRuns(dataDir, options = {}) {
         for (const line of read.content.split("\n")) {
           const trimmed = line.trim();
           if (!trimmed) continue;
+          if (stats.events >= limits.maxEvents) {
+            stats.truncated = true;
+            eventLimitReached = true;
+            break;
+          }
           let event;
           try {
             event = JSON.parse(trimmed);
@@ -196,13 +216,18 @@ export function scanRuns(dataDir, options = {}) {
           const kind = typeof rawKind === "string" && rawKind.trim()
             ? rawKind.trim().slice(0, 128)
             : "event";
-          increment(stats.byKind, kind);
+          if (!incrementBounded(stats.byKind, kindKeys, kind, limits.maxUniqueKinds)) {
+            stats.truncated = true;
+          }
 
           const rawTool = event.tool ?? event.name;
           const tool = typeof rawTool === "string" && rawTool.trim()
             ? rawTool.trim().slice(0, 160)
             : "";
-          if (kind.toLowerCase().includes("tool") && tool) increment(stats.toolCalls, tool);
+          if (kind.toLowerCase().includes("tool") && tool
+              && !incrementBounded(stats.toolCalls, toolKeys, tool, limits.maxUniqueTools)) {
+            stats.truncated = true;
+          }
           if (kind.toLowerCase().includes("error") || Boolean(event.error)) stats.errors++;
         }
       }
@@ -237,17 +262,14 @@ export function listSkills(skillsDir) {
 const top = (object, count) =>
   Object.entries(object).sort((a, b) => b[1] - a[1]).slice(0, count);
 
-function inlineSafe(value) {
-  return String(value)
+function inlineCode(value) {
+  const text = String(value)
     .replace(/[\r\n\t]+/g, " ")
-    .replace(/\\/g, "\\\\")
-    .replace(/`/g, "\\`")
-    .replace(/\|/g, "\\|")
-    .replace(/\[/g, "\\[")
-    .replace(/\]/g, "\\]")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
     .slice(0, 240);
+  const runs = text.match(/`+/g) || [];
+  const fence = "`".repeat(Math.max(1, ...runs.map(run => run.length + 1)));
+  const padding = /^[` ]|[` ]$/.test(text) ? " " : "";
+  return fence + padding + text + padding + fence;
 }
 
 export function renderReport(stats, skills, generatedAt = new Date().toISOString()) {
@@ -257,7 +279,7 @@ export function renderReport(stats, skills, generatedAt = new Date().toISOString
     proposals.push(`- ${stats.errors} error event(s) recorded — replay the failing flows and fix the top erroring tool first.`);
   }
   for (const [tool, count] of top(stats.toolCalls, 3)) {
-    proposals.push(`- \`${inlineSafe(tool)}\` is the most-used tool (${count} calls) — consider a replayable skill for its common flow.`);
+    proposals.push(`- \`${inlineCode(tool)}\` is the most-used tool (${count} calls) — consider a replayable skill for its common flow.`);
   }
   if (!skills.length) {
     proposals.push("- No skills recorded yet — record one browser workflow so teammates can replay it.");
@@ -272,15 +294,15 @@ export function renderReport(stats, skills, generatedAt = new Date().toISOString
     "",
     "## Usage",
     "",
-    ...top(stats.byKind, 12).map(([kind, count]) => `- ${inlineSafe(kind)}: ${count}`),
+    ...top(stats.byKind, 12).map(([kind, count]) => `- ${inlineCode(kind)}: ${count}`),
     "",
     "## Top tools",
     "",
-    ...(toolLines.length ? toolLines.map(([tool, count]) => `- \`${inlineSafe(tool)}\`: ${count}`) : ["- (no tool calls recorded yet)"]),
+    ...(toolLines.length ? toolLines.map(([tool, count]) => `- \`${inlineCode(tool)}\`: ${count}`) : ["- (no tool calls recorded yet)"]),
     "",
     "## Skills",
     "",
-    ...(skills.length ? skills.map(skill => `- ${inlineSafe(skill)}`) : ["- none yet"]),
+    ...(skills.length ? skills.map(skill => `- ${inlineCode(skill)}`) : ["- none yet"]),
     "",
     "## Proposed next evolutions",
     "",

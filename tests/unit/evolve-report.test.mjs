@@ -94,6 +94,17 @@ test("scan bounds file count and recursion depth", () => {
   assert.equal(result.truncated, true);
 });
 
+test("scan enforces the directory-entry ceiling while streaming entries", () => {
+  const { data } = fixture();
+  for (let index = 0; index < 6; index++) {
+    writeFileSync(join(data, `run-${index}.jsonl`), JSON.stringify({ kind: "say" }));
+  }
+  const result = scanRuns(data, { maxEntries: 2 });
+  assert.ok(result.files <= 2);
+  assert.ok(result.events <= 2);
+  assert.equal(result.truncated, true);
+});
+
 test("skill listing excludes symbolic links and sorts entries", () => {
   const { root, skills } = fixture();
   mkdirSync(join(skills, "zeta"));
